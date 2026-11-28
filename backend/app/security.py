@@ -3,6 +3,7 @@
 
 import base64
 import hashlib
+import os
 import secrets
 
 from fastapi import Depends, HTTPException, Request
@@ -114,3 +115,12 @@ def current_user(request: Request, credentials: HTTPBasicCredentials | None = De
         raise HTTPException(401, "Account changed; sign in again")
     request.state.session_hash = digest(token)
     return user
+
+
+def require_order_admin(user: User = Depends(current_user)) -> None:
+    """Allow order intake only for the configured, authenticated account.
+    仅允许已配置且通过身份验证的账号录入订单。
+    """
+    admin_username = os.getenv("ORDER_ADMIN_USERNAME", "").strip().lower()
+    if not admin_username or user.username != admin_username:
+        raise HTTPException(403, "Order intake requires an administrator")

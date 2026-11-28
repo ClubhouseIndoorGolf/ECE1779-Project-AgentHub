@@ -12,6 +12,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import func, select, text
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
@@ -40,6 +41,7 @@ from app.models import (
     Execution,
     Job,
     Message,
+    Order,
     ProposalDecision,
     ResolutionProposal,
     User,
@@ -64,11 +66,13 @@ from app.schemas import (
     JobOut,
     MessageCreate,
     MessageOut,
+    OrderCreate,
+    OrderReceipt,
     ProposalDecisionIn,
     ProposalDecisionOut,
     SubmissionOut,
 )
-from app.security import current_user, session_user
+from app.security import current_user, require_order_admin, session_user
 
 app = FastAPI(
     title="AgentHub Backend", version="0.2.0", description="Durable chat jobs with optional model replies."
@@ -132,6 +136,46 @@ def me(response: Response, user: User = Depends(current_user)):
     """
     response.headers["Cache-Control"] = "no-store"
     return {"id": user.id, "username": user.username, "display_name": user.display_name}
+
+
+@app.post(
+    "/orders",
+    response_model=OrderReceipt,
+    status_code=201,
+    dependencies=[Depends(require_order_admin)],
+    responses={
+        200: {"model": OrderReceipt, "description": "Identical order already exists"},
+        401: {"description": "Authentication required"},
+        403: {"description": "Order intake requires an administrator"},
+        404: {"description": "Assigned account not found"},
+        409: {"model": ConflictOut, "description": "Order ID already exists with different data"},
+    },
+    description="Create one order for an active employee account. Retry with the same order ID and data.",
+)
+def create_order(payload: OrderCreate, response: Response, session: Session = Depends(get_session)):
+    with session.begin():
+        assignee = session.scalar(
+            select(User.id).where(User.username == payload.assigned_username, User.is_active.is_(True))
+        )
+        if assignee is None:
+            raise HTTPException(404, "Assigned account not found")
+
+        values = {
+            "id": payload.order_id,
+            "assigned_user_id": assignee,
+            **payload.model_dump(exclude={"order_id", "assigned_username"}),
+        }
+        created_id = session.scalar(
+            insert(Order).values(values).on_conflict_do_nothing(index_elements=[Order.id]).returning(Order.id)
+        )
+        if created_id is None:
+            # A separate read can see a concurrent insert that committed during the conflict check.
+            # 单独查询可读取在冲突检查期间已提交的并发插入结果。
+            if session.scalar(select(Order.id).filter_by(**values)) is None:
+                raise ConflictError("ORDER_ID_CONFLICT", "Order ID already exists with different data")
+            response.status_code = 200
+
+    return OrderReceipt(order_id=str(payload.order_id))
 
 
 # Derive ownership from authentication rather than the request body.
