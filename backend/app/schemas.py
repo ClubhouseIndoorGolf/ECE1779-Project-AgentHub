@@ -1,11 +1,13 @@
 # Define the public API contract; runtime defaults and validation messages are English.
 # 定义公开接口契约；运行时默认内容和校验提示使用英文。
 
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator, model_validator
+
+from app.refund_eligibility import MAX_ORDER_ID
 
 ExecutionStatus = Literal[
     "WAITING_FOR_APPROVAL", "QUEUED", "RUNNING", "COMPLETED", "REJECTED", "INVALIDATED", "FAILED"
@@ -18,12 +20,38 @@ ConflictCode = Literal[
     "DECISION_CONFLICT",
     "PROPOSAL_VERSION_CONFLICT",
     "PROPOSAL_NOT_PENDING",
+    "ORDER_ID_CONFLICT",
 ]
 
 
 class ConflictOut(BaseModel):
     detail: str
     code: ConflictCode
+
+
+class OrderCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    order_id: int = Field(strict=True, gt=0, le=MAX_ORDER_ID)
+    assigned_username: str = Field(pattern=r"^[a-z0-9][a-z0-9_.-]{0,63}$")
+    payment_status: Literal["PAID", "UNPAID"] | None = None
+    fulfillment_status: Literal["DELIVERED", "NOT_DELIVERED"] | None = None
+    paid_total_minor: int | None = Field(default=None, strict=True, ge=0, le=MAX_ORDER_ID)
+    currency: str | None = Field(default=None, pattern=r"^[A-Z]{3}$")
+    delivered_at: AwareDatetime | None = None
+
+    @field_validator("delivered_at")
+    @classmethod
+    def normalize_delivery_time(cls, value: datetime | None) -> datetime | None:
+        if value is None:
+            return None
+        try:
+            return value.astimezone(UTC)
+        except OverflowError as exc:
+            raise ValueError("Delivery time is outside the supported UTC range") from exc
+
+
+class OrderReceipt(BaseModel):
+    order_id: str
 
 
 # Reject unknown input fields and provide the English default title.

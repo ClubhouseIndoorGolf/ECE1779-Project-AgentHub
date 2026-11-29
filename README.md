@@ -138,6 +138,7 @@ Generate a UUID with `[guid]::NewGuid()` in PowerShell or `python -c "import uui
 | --- | --- |
 | `GET /health` | Check database connectivity and report fixed-reply mode |
 | `GET /me` | Return the authenticated account without password fields |
+| `POST /orders` | Record one order for an active employee account as the configured administrator |
 | `POST /conversations` | Create a conversation owned by the current account |
 | `GET /conversations` | List your conversations, most recently updated first |
 | `POST /conversations/{id}/messages` | Atomically save a message and its job; return stable IDs on retry |
@@ -149,9 +150,31 @@ Both list endpoints default to 100 records and accept `limit` from 1 to 500. Req
 
 System-generated defaults, validation errors, CLI prompts, logs and API descriptions are English. Source comments are bilingual. User-provided text remains Unicode and is stored as submitted.
 
+### Record an order
+
+Set `ORDER_ADMIN_USERNAME` in `.env` to an existing account and recreate the API service to enable intake. For Swarm, configure the same variable on the API service as part of a configuration rollout. An empty setting disables intake. Authenticate as that account in Swagger or Postman and send `POST /orders` with a JSON body like this.
+
+```json
+{
+  "order_id": 9011,
+  "assigned_username": "alice",
+  "payment_status": "PAID",
+  "fulfillment_status": "DELIVERED",
+  "paid_total_minor": 12999,
+  "currency": "CAD",
+  "delivered_at": "2026-11-20T12:00:00Z"
+}
+```
+
+`order_id` is a positive 64-bit integer. `assigned_username` is the lowercase username of an active employee account. The remaining fields are optional. Supply amounts in minor currency units and include a timezone with delivery timestamps.
+
+A new order returns `201` with `{"order_id":"9011"}`. Retrying the same number, assignee, and facts returns `200` with the same receipt. A different assignee or facts for an existing number returns `409` with `ORDER_ID_CONFLICT`. An authenticated account without intake access receives `403`. An unknown or inactive assignee returns `404`.
+
+The assigned employee can ask `Can order 9011 be refunded?` in fixed mode and read the result through the existing conversation and execution APIs. Order intake permission does not grant access to another employee's refund data.
+
 ### Handle invalid input and request conflicts
 
-Conversation titles and message content containing a NUL character (`U+0000`) return `422` with the affected field in the validation detail. For a conflict when posting a message or deciding a proposal, the API returns `409` with an English `detail` and a stable `code`. For example, reusing a submission key with different text returns the following body.
+Conversation titles and message content containing a NUL character (`U+0000`) return `422` with the affected field in the validation detail. For a conflict when posting a message, deciding a proposal, or recording an order, the API returns `409` with an English `detail` and a stable `code`. For example, reusing a submission key with different text returns the following body.
 
 ```json
 {
@@ -168,6 +191,7 @@ Conversation titles and message content containing a NUL character (`U+0000`) re
 | `DECISION_CONFLICT` | A different decision is already saved for this proposal. |
 | `PROPOSAL_VERSION_CONFLICT` | The requested proposal version differs from the current version. |
 | `PROPOSAL_NOT_PENDING` | The proposal has left the approval stage and no expiration reason is available. |
+| `ORDER_ID_CONFLICT` | An existing order uses the same number with a different assignee or different facts. |
 
 Retrying a submission with the same key and content returns its original receipt. Retrying the same proposal decision and version likewise returns the saved decision receipt. When a decision request closes an expired proposal, the API saves the invalidation and its events before returning `PROPOSAL_EXPIRED`.
 

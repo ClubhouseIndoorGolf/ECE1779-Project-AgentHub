@@ -151,6 +151,7 @@ services:
     environment:
       <<: *app-env
       SESSION_COOKIE_SECURE: ${SESSION_COOKIE_SECURE:-true}
+      ORDER_ADMIN_USERNAME: ${ORDER_ADMIN_USERNAME:-}
     command: [uvicorn, app.main:app, --host, 0.0.0.0, --port, "8000"]
     ports:
       # The routing mesh publishes this port on every Swarm node.

@@ -62,6 +62,9 @@ services:
   # 默认仅监听回环地址；共享访问使用 SSH 隧道或 HTTPS 代理。
   api:
     <<: *backend
+    environment:
+      <<: *backend-env
+      ORDER_ADMIN_USERNAME: ${ORDER_ADMIN_USERNAME:-}
     ports:
       - "${API_BIND_HOST:-127.0.0.1}:${API_PORT:-8000}:8000"
     depends_on:

@@ -2,7 +2,7 @@
 # 验证接口行为、访问归属、事务写入和 worker 恢复。
 
 from concurrent.futures import ThreadPoolExecutor
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
 from uuid import UUID, uuid4
 
@@ -91,6 +91,98 @@ def test_fixed_reply_pipeline_and_pagination(client):
     assert len(client.get(f"/conversations/{conversation}/messages?after_seq=1&limit=1").json()) == 1
     with SessionLocal() as session:
         assert session.scalar(select(func.count()).select_from(Execution)) == 0
+
+
+def test_order_intake_requires_configured_admin_and_active_assignee(client, accounts, monkeypatch):
+    payload = {"order_id": 9010, "assigned_username": "alice"}
+    monkeypatch.delenv("ORDER_ADMIN_USERNAME", raising=False)
+    assert client.post("/orders", json=payload).status_code == 403
+
+    monkeypatch.setenv("ORDER_ADMIN_USERNAME", "alice")
+    bob = ("bob", "bob-test-password")
+    assert client.post("/orders", json=payload, auth=None).status_code == 401
+    assert client.post("/orders", json=payload, auth=bob).status_code == 403
+
+    with SessionLocal.begin() as session:
+        session.get(User, accounts[1]).is_active = False
+    for assignee in ("missing-user", "bob"):
+        response = client.post("/orders", json={**payload, "assigned_username": assignee})
+        assert response.status_code == 404
+        assert response.json() == {"detail": "Assigned account not found"}
+    with SessionLocal() as session:
+        assert session.scalar(select(func.count()).select_from(Order)) == 0
+
+    for status in (201, 200):
+        response = client.post("/orders", json=payload)
+        assert response.status_code == status
+        assert response.json() == {"order_id": "9010"}
+
+
+def test_order_intake_deduplicates_and_preserves_refund_ownership(client, accounts, monkeypatch):
+    monkeypatch.setenv("ORDER_ADMIN_USERNAME", "bob")
+    alice, bob = client.auth, ("bob", "bob-test-password")
+    delivered_at = datetime.now(UTC) - timedelta(days=1)
+    payload = {
+        "order_id": 9011,
+        "assigned_username": "alice",
+        "payment_status": "PAID",
+        "fulfillment_status": "DELIVERED",
+        "paid_total_minor": 12999,
+        "currency": "CAD",
+        "delivered_at": delivered_at.isoformat(),
+    }
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        writes = [pool.submit(client.post, "/orders", json=payload, auth=bob) for _ in range(2)]
+        responses = [write.result() for write in writes]
+    assert sorted(response.status_code for response in responses) == [200, 201]
+    assert all(response.json() == {"order_id": "9011"} for response in responses)
+
+    equivalent_time = delivered_at.astimezone(timezone(timedelta(hours=-5)))
+    retry = client.post("/orders", json={**payload, "delivered_at": equivalent_time.isoformat()}, auth=bob)
+    assert retry.status_code == 200
+    assert retry.json() == responses[0].json()
+
+    for change in ({"paid_total_minor": 1}, {"assigned_username": "bob"}):
+        response = client.post("/orders", json={**payload, **change}, auth=bob)
+        assert response.status_code == 409
+        assert response.json()["code"] == "ORDER_ID_CONFLICT"
+
+    with SessionLocal() as session:
+        order = session.scalars(select(Order)).one()
+        assert order.assigned_user_id == accounts[0]
+        assert order.paid_total_minor == 12999
+        assert order.delivered_at == delivered_at
+
+    for auth, outcome, amount in [(alice, "ELIGIBLE", "12999"), (bob, "NOT_FOUND", None)]:
+        client.auth = auth
+        conversation, _, _ = submit(client, "Can order 9011 be refunded?")
+        assert run_once("order-intake-worker")
+        history = client.get(f"/conversations/{conversation}/messages").json()
+        result = client.get(f"/executions/{history[0]['execution_id']}")
+        assert result.status_code == 200
+        assert result.json()["outcome"] == outcome
+        assert result.json()["refund_amount_minor"] == amount
+
+
+@pytest.mark.parametrize(
+    "invalid_fields",
+    [
+        {"order_id": True},
+        {"order_id": 2**63},
+        {"paid_total_minor": -1},
+        {"payment_status": "REFUNDED"},
+        {"currency": "CAD\x00"},
+        {"delivered_at": "2026-11-20T12:00:00"},
+        {"delivered_at": "0001-01-01T00:00:00+01:00"},
+        {"assigned_user_id": str(UUID(int=0))},
+    ],
+)
+def test_order_intake_rejects_invalid_facts_before_writing(client, monkeypatch, invalid_fields):
+    monkeypatch.setenv("ORDER_ADMIN_USERNAME", "alice")
+    payload = {"order_id": 9012, "assigned_username": "alice", **invalid_fields}
+    assert client.post("/orders", json=payload).status_code == 422
+    with SessionLocal() as session:
+        assert session.scalar(select(func.count()).select_from(Order)) == 0
 
 
 @pytest.mark.parametrize(
@@ -566,9 +658,9 @@ def test_duplicate_submission_and_conflicting_content(client):
         assert read_event_head(session, UUID(conversation)) == 2
 
 
-def test_openapi_describes_both_conflict_responses(client):
+def test_openapi_describes_conflict_responses(client):
     schema = client.get("/openapi.json").json()
-    for path in ("/conversations/{conversation_id}/messages", "/proposals/{proposal_id}/decision"):
+    for path in ("/conversations/{conversation_id}/messages", "/proposals/{proposal_id}/decision", "/orders"):
         response = schema["paths"][path]["post"]["responses"]["409"]
         assert response["content"]["application/json"]["schema"] == {
             "$ref": "#/components/schemas/ConflictOut"
@@ -582,6 +674,7 @@ def test_openapi_describes_both_conflict_responses(client):
         "DECISION_CONFLICT",
         "PROPOSAL_VERSION_CONFLICT",
         "PROPOSAL_NOT_PENDING",
+        "ORDER_ID_CONFLICT",
     }
 
 
