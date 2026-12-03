@@ -21,7 +21,7 @@ Video: TODO
 | Jinxi Hu | 1013561405 | jinxi.hu@mail.utoronto.ca |
 | Shawn Chen | TODO | TODO |
 | Chengxi Xiong | TODO | TODO |
-| Yuzhe Zou | TODO | TODO |
+| Yuzhe Zou | 1013145972 | yuzhe.zou@mail.utoronto.ca |
 
 ## Motivation
 
@@ -166,11 +166,7 @@ To check persistence on a local development project, save a conversation, run `d
 
 ## AI Assistance & Verification Summary
 
-> **TODO:** Keep this concise and refer to [ai-session.md](ai-session.md) for details. Do not paste full prompts. Cover:
->
-> - Where AI meaningfully contributed (architecture exploration, debugging, documentation, tests, …).
-> - One representative mistake or limitation in AI output and how we caught it.
-> - How correctness was verified: integration tests, smoke tests, manual testing, logs, cloud test drills.
+Yuzhe used Codex to investigate a Swarm deployment that reported a worker error even though both replicas were later healthy. An offline regression test showed how an SSH probe could skip the second worker in the health check. That gave us a reproducible bug to fix, while the cause of the original cloud error remained uncertain. Yuzhe also checked the revised probe on the running cluster. [Cloud debugging discussion and evidence](ai-session.md#example-1-why-did-the-health-check-miss-the-second-worker)
 
 ## Individual Contributions
 
@@ -181,7 +177,7 @@ To check persistence on a local development project, save a conversation, run `d
 | Jinxi Hu | Backend APIs and access control, PostgreSQL storage and job queue, refund approvals and order intake, server-side SSE, and integration testing. | Chat API and durable job queue ([initial implementation](https://github.com/RavenHu001/ECE1779-Project-AgentHub/commit/405365f)). Refund eligibility, approval, and saved outcomes ([#3](https://github.com/RavenHu001/ECE1779-Project-AgentHub/pull/3), [#4](https://github.com/RavenHu001/ECE1779-Project-AgentHub/pull/4), [#8](https://github.com/RavenHu001/ECE1779-Project-AgentHub/pull/8), [#15](https://github.com/RavenHu001/ECE1779-Project-AgentHub/pull/15)). Ordered SSE replay across API replicas ([#7](https://github.com/RavenHu001/ECE1779-Project-AgentHub/pull/7)). Request validation, conflict codes, and idempotent order intake ([#12](https://github.com/RavenHu001/ECE1779-Project-AgentHub/pull/12), [#20](https://github.com/RavenHu001/ECE1779-Project-AgentHub/pull/20)). Worker and browser regression fixes ([#1](https://github.com/RavenHu001/ECE1779-Project-AgentHub/pull/1), [#6](https://github.com/RavenHu001/ECE1779-Project-AgentHub/pull/6), [#9](https://github.com/RavenHu001/ECE1779-Project-AgentHub/pull/9), [#10](https://github.com/RavenHu001/ECE1779-Project-AgentHub/pull/10)). |
 | Shawn Chen | Agent execution | TODO |
 | Chengxi Xiong | Chat, task progress, history, approvals, and live updates | Connected the chat UI to SSE and handled reconnection, replay, and duplicate events ([#6](https://github.com/RavenHu001/ECE1779-Project-AgentHub/pull/6), [#10](https://github.com/RavenHu001/ECE1779-Project-AgentHub/pull/10)). Added a refund details view and showed the saved reason when a proposal became invalid ([#10](https://github.com/RavenHu001/ECE1779-Project-AgentHub/pull/10), [#16](https://github.com/RavenHu001/ECE1779-Project-AgentHub/pull/16)). Added [browser client tests](backend/tests/test_chat_client.cjs) for expired sessions, late responses after switching chats, and refund details. |
-| Yuzhe Zou | Cloud and delivery | TODO |
+| Yuzhe Zou | DigitalOcean deployment, storage, monitoring and release automation | Deployed the two-node Swarm with persistent PostgreSQL storage and fixed per-replica health checks. Added HTTPS, scheduled backups to private Spaces, verified an isolated database restore, and exercised a service update and rollback. Automated delivery after successful main-branch CI with an independent PR review gate. [Swarm setup (#5)](https://github.com/RavenHu001/ECE1779-Project-AgentHub/pull/5), [health checks (#11)](https://github.com/RavenHu001/ECE1779-Project-AgentHub/pull/11), [cloud operations (#13)](https://github.com/RavenHu001/ECE1779-Project-AgentHub/pull/13), [delivery workflow (#19)](https://github.com/RavenHu001/ECE1779-Project-AgentHub/pull/19), [cloud test results](docs/CLOUD_TEST_REPORT.md) |
 
 ## Lessons Learned and Concluding Remarks
 
