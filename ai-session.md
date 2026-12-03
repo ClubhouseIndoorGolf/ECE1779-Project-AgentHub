@@ -9,21 +9,17 @@ and we verified, modified or replaced it. No word limit. Remove TODO blocks befo
 
 The [README](README.md#ai-assistance--verification-summary) summarizes how AI was used and how we verified correctness. This file records representative interactions in detail.
 
-## Session 1: TODO title
+**Cloud deployment — Yuzhe Zou.** I used Codex to help debug deployment scripts for our two-node DigitalOcean cluster. I brought it observations from the running services and asked what could explain them and how I could test each explanation. I used offline tests to reproduce script behavior, then checked the parts that depended on the actual cluster before deciding whether to change the deployment.
 
-**Prompt**
+## Example 1. Why did the health check miss the second worker?
 
-```text
-TODO: paste the prompt
-```
+**Question for Codex, paraphrased.** The deployment script stopped while listing worker tasks, but Swarm later showed both workers running. How could I tell whether a worker had failed or the script had failed to inspect it? I wanted to check that on the running cluster before deciding whether to repeat the deployment.
 
-**AI response** (copied, trimmed or summarized)
+**What Codex helped investigate.** The shell loop read task IDs from standard input. An SSH command inside the loop inherited that input, so while checking the first container it could consume the second task ID. This explained how the checker could miss a healthy worker. The deployment error alone left other explanations open, including a temporary failure to list tasks.
 
-> TODO
+**My decision and verification.** I kept the requirement that both containers pass inspection. The fix gave each probe an empty input stream and made the checker retry a failed read within the deadline. In the offline regression test, a stand-in for SSH deliberately reads all its input. The test checks which two container IDs were inspected, so a script that simply prints “2 healthy tasks” cannot pass. A second test checks that an unhealthy worker still causes the check to fail. [Health-check fix and regression tests (PR #11)]
 
-**What we did with it**
-
-TODO: Was it useful, wrong, misleading, incomplete or inapplicable? How did we verify it (tests, logs, documentation, manual checks), and what did we keep, change or replace?
+I then ran the revised read-only check on the DigitalOcean manager. It counted one healthy PostgreSQL task, two API tasks and two worker tasks. That was enough to accept the checker fix. The original failure's cause remained unconfirmed, and this check did not exercise a fresh deployment.
 
 ## Session 2: TODO title
 
