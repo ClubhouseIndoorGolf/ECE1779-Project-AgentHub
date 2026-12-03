@@ -166,6 +166,8 @@ To check persistence on a local development project, save a conversation, run `d
 
 ## AI Assistance & Verification Summary
 
+We used ChatGPT to explore how to queue background work. It suggested a separate queue service. Given our expected workload, we kept job claiming in PostgreSQL to reduce operational overhead. Integration tests against isolated PostgreSQL verified worker recovery after interruption and confirmed that two approved proposals processed concurrently for the same order produced a single simulated refund. [Queue design and verification](ai-session.md#example-2-why-use-postgresql-for-the-job-queue)
+
 Yuzhe used Codex to investigate a Swarm deployment that reported a worker error even though both replicas were later healthy. An offline regression test showed how an SSH probe could skip the second worker in the health check. That gave us a reproducible bug to fix, while the cause of the original cloud error remained uncertain. Yuzhe also checked the revised probe on the running cluster. [Cloud debugging discussion and evidence](ai-session.md#example-1-why-did-the-health-check-miss-the-second-worker)
 
 ## Individual Contributions
