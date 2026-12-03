@@ -1,311 +1,190 @@
-# AgentHub Backend
+<!--
+Final report skeleton for ECE1779 Fall 2026 (due December 5, 2026, 11:59 PM).
+Rules: Markdown only, at most 5,000 words, screenshots must render on GitHub.
+Remove every "TODO" block before submission. Detailed developer material lives in
+docs/DEVELOPER_GUIDE.md; link to it rather than copying it here.
+最终报告框架：提交前删除所有 TODO，正文不超过 5000 词。
+-->
 
-Browser login persists for 24 hours through an HTTP-only cookie shared across API
-replicas. See [browser sessions](docs/BROWSER_SESSIONS.md) and
-[cloud OpenAI setup](docs/CLOUD_OPENAI.md) for deployment and verification.
+# AgentHub: Reliable AI-Assisted Refund Support on Docker Swarm
 
-AgentHub is a University of Toronto ECE1779 team project. This repository implements authenticated conversations, durable message submission, PostgreSQL-backed jobs, and a separate worker with optional OpenAI tool selection and chat. The default fixed-reply mode requires no API key and makes no paid model requests.
+## Video Demo
 
-For a fresh checkout or Codex session, start with the [development handoff](docs/DEVELOPMENT_HANDOFF.md).
+> **TODO:** Add the 2–5 minute demo URL (YouTube, Dropbox or Google Drive with instructor and TA access). Narration must be in our own voices. Show the live URL, the refund workflow, containers, PostgreSQL, Swarm orchestration and monitoring.
 
-For this milestone's worker setup, model configuration, limits and verification, see [Worker baseline](docs/WORKER_BASELINE.md). A lightweight browser test client is available at `/`; the API documentation remains at `/docs`.
+Video: TODO
 
-**Start here to run or review the implemented backend.** See the [database reference](docs/BACKEND_DATABASE.md) for field definitions and the [documentation index](docs/README.md) for architecture and planning material. Chinese-language notes are kept under [developer documentation](docs/developer/zh-CN/README.md).
+## Team Information
 
-For a short explanation of the source files and how they work together, read the [code structure guide](docs/CODE_STRUCTURE.md).
+| Name | Student number | Preferred email |
+| --- | --- | --- |
+| Jinxi Hu | 1013561405 | jinxi.hu@mail.utoronto.ca |
+| Shawn Chen | TODO | TODO |
+| Chengxi Xiong | TODO | TODO |
+| Yuzhe Zou | TODO | TODO |
 
-The [technology stack guide](docs/TECH_STACK.md) explains the current tools, versions and why they fit this implementation.
+## Motivation
 
-## Current scope
+A support agent answering a refund request needs the ticket, order history and refund policy before they can promise a customer a refund. For a small support team, even a routine request leaves two questions: who approved the amount, and did the refund actually go through? AgentHub keeps the proposed reply, staff decision and simulated execution result in the same conversation so the next person handling the ticket can see what happened.
 
-The API and worker share a Python 3.13 image. PostgreSQL 17 stores users, conversations, messages, jobs, demo orders and refund eligibility results on a persistent volume. Startup waits for database readiness, applies Alembic migrations, initializes the first account, then starts the API and worker.
+## Objectives
 
-In fixed mode the worker handles the [simulated refund workflow](docs/WORKER_BASELINE.md#approve-or-reject-a-refund-proposal) and responds to ordinary messages with `Message received.`. Set `REPLY_MODE=openai` and configure a private API key to enable text chat with bounded context, output and retries. The browser receives [live updates over SSE](docs/LIVE_UPDATES.md). The [cloud delivery guide](docs/CLOUD_DEPLOYMENT.md) covers reviewed Swarm releases, HTTPS and backup operations.
+We built one refund workflow from ticket lookup through human approval to a recorded outcome. Staff can leave the browser while a job runs and reopen the conversation to see its progress. The worker checks eligibility against business rules and rechecks the order before applying an approved refund. The cloud deployment runs the API and workers as separate services, with their shared state in PostgreSQL. On DigitalOcean we verified the persistent database Volume and exercised a rolling update and rollback. We also restored a real Spaces backup into an isolated database. [Cloud test results](docs/CLOUD_TEST_REPORT.md)
 
-## Quick start
+## Technical Stack
 
-Requirements: Git, a running Docker Engine, and Docker Compose v2 or newer with `--wait` support. The configuration initializer uses only the Python standard library and needs Python 3.10 or newer on the host. Use `python3` instead of `python` on Linux if necessary.
+FastAPI serves both the browser client and its HTTP endpoints. A separate worker handles model calls and refund jobs so execution can continue after a browser disconnects. Both services use PostgreSQL for job coordination and saved results. [Technology choices](docs/TECH_STACK.md)
 
-Run these commands on your development machine or the team's shared Linux server:
+| Layer | Technology |
+| --- | --- |
+| Frontend | Plain HTML/JavaScript client served by FastAPI, live updates over SSE |
+| API | Python 3.13, FastAPI, Pydantic, Uvicorn |
+| Background execution | Independent Python worker with a PostgreSQL-backed job queue and leases |
+| Database | PostgreSQL 17, SQLAlchemy 2, Alembic migrations |
+| Model provider | Deterministic fixed-reply mode; optional OpenAI Responses API |
+| Containers | Docker, Docker Compose for local development and testing |
+| Orchestration | **Docker Swarm** on two DigitalOcean Droplets for its built-in load balancing and simpler configuration for our two-node cluster |
+| Storage | DigitalOcean Block Storage Volume for PostgreSQL; private DigitalOcean Spaces for backups |
+| Ingress and TLS | Caddy reverse proxy with automatic HTTPS |
+| CI/CD | GitHub Actions, GHCR images, gated rolling Swarm deployment |
+| Monitoring | DigitalOcean metrics agent and resource alerts; `deploy/scripts/monitor.py` health checks |
+
+### Architecture
+
+The API accepts messages and approval decisions. Workers claim jobs from PostgreSQL and record progress there. An API replica can read those events and send them to a connected browser, even if another replica handled the original request.
+
+```mermaid
+flowchart TD
+    browser["Staff browser"] <-->|HTTPS requests and SSE| proxy["Caddy"]
+    proxy <--> api["API replicas"]
+    api <--> db["PostgreSQL"]
+    worker["Worker replicas"] <-->|Claim jobs and save results| db
+    db --- volume["DigitalOcean Block Storage"]
+    db -->|Scheduled database dumps| spaces["Private Spaces bucket"]
+    ci["GitHub Actions"] -->|Publish image| registry["GHCR"]
+    registry -->|Swarm rollout| api
+    registry -->|Swarm rollout| worker
+```
+
+## Features
+
+### Core requirements
+
+| Requirement | How AgentHub meets it | Evidence |
+| --- | --- | --- |
+| Docker and Docker Compose | Compose starts the database, migrations, account bootstrap, API and worker. A separate test database supports isolated backend tests. | [compose.yaml](compose.yaml), [backend/Dockerfile](backend/Dockerfile) |
+| PostgreSQL with persistent storage | Conversations, approvals and refund results are stored in PostgreSQL on a persistent volume. Locally, data survives `docker compose down` and `up`. In the cloud, the data directory is on an attached DigitalOcean Volume, which the deployment check confirmed was mounted and in use. | [database reference](docs/BACKEND_DATABASE.md), [cloud test report §2.2](docs/CLOUD_TEST_REPORT.md) |
+| Deployment on DigitalOcean | Two Droplets host the application. The cloud test verified public HTTPS access through Caddy. | [cloud deployment guide](docs/CLOUD_DEPLOYMENT.md) |
+| Orchestration (Docker Swarm) | Swarm maintains two API replicas and two workers. The team exercised a rolling update and rollback on the two-node cluster. | [deploy/](deploy/) |
+| Monitoring and alerts | Both Droplets report resource metrics. The team verified agent and alert configuration for CPU, memory and disk. Alert delivery was not exercised. | [cloud operations](docs/CLOUD_OPERATIONS.md#monitor-both-droplets) |
+
+### Advanced features
+
+| Advanced feature | Summary | Evidence |
+| --- | --- | --- |
+| Real-time functionality (SSE) | An open chat shows task progress and approval outcomes as they change. After a disconnect, the browser reconnects with its last event ID so the API can replay missed updates. The client ignores duplicate events and keeps older updates from overwriting a newer status. | [live updates](docs/LIVE_UPDATES.md) |
+| CI/CD pipeline | GitHub Actions defines image publication to GHCR and a gated Swarm rollout. The cloud drill covered a rolling update and rollback of the running service. A GitHub-approved release of a new image digest remains unverified. | [.github/workflows/](.github/workflows/) |
+| Automated backup and recovery | A scheduled job backs up PostgreSQL to private Spaces. A restore drill loaded a real backup into an isolated database. | [cloud operations](docs/CLOUD_OPERATIONS.md#daily-backup-contract) |
+| Security enhancements | The API authenticates users and checks conversation ownership. Passwords are hashed, Caddy terminates HTTPS, and the Swarm services receive sensitive credentials through secrets. | [browser sessions](docs/BROWSER_SESSIONS.md) |
+| External service integration | In OpenAI mode the worker uses the Responses API to interpret a request and select tools. Fixed mode runs the demo workflow locally without a provider key. | [cloud OpenAI setup](docs/CLOUD_OPENAI.md) |
+
+### Application features
+
+Staff can look up a ticket, check eligibility and ask for a refund proposal. The proposal shows the amount and a draft customer reply. Staff can reject it or approve it for execution. The worker records the outcome, and **View refund details** shows the applied amount or the recorded reason a proposal became invalid.
+
+Staff can revisit, rename, pin or delete conversations. Message submissions carry an idempotency key so retrying a request does not create a second copy. Administrators can also record orders for employees through the API (`POST /orders`).
+
+## User Guide
+
+> **TODO:** Walk through each feature from a user's point of view, with screenshots stored in `docs/images/` (relative paths so they render on GitHub). Suggested flow:
+>
+> 1. Sign in.
+> 2. Start a conversation and send a message.
+> 3. Ask whether an order can be refunded and read the result.
+> 4. Review a refund proposal and approve or reject it.
+> 5. Reload or reconnect and see saved history and live progress.
+> 6. Manage conversations (rename, pin, delete).
+> 7. Administrator: record an order for an employee.
+
+## Development Guide
+
+Full commands, API examples and troubleshooting are in the [developer guide](docs/DEVELOPER_GUIDE.md). This section gives the minimum steps to reproduce the system locally.
+
+### Environment setup and configuration
+
+Requirements: Git, a running Docker Engine, Docker Compose v2 with `--wait` support, and Python 3.10 or newer on the host for configuration initialization.
 
 ```bash
 git clone https://github.com/RavenHu001/ECE1779-Project-AgentHub.git
 cd ECE1779-Project-AgentHub
-python scripts/init_env.py
+python3 scripts/init_env.py
 docker compose config --quiet
+```
+
+`scripts/init_env.py` creates an ignored `.env` with random credentials. The default `REPLY_MODE=fixed` needs no API key. See [Worker baseline](docs/WORKER_BASELINE.md#enable-live-model-chat) to enable OpenAI.
+
+| Setting | Local use |
+| --- | --- |
+| `REPLY_MODE` | Use `fixed` for the seeded refund demo or `openai` for model-assisted chat. |
+| `BOOTSTRAP_USERNAME`, `BOOTSTRAP_PASSWORD` | Credentials used to create the initial account. |
+| `API_BIND_HOST`, `API_PORT` | Set the listening address and port published by Compose. The defaults are `127.0.0.1` and `8000`. |
+
+### Database initialization
+
+Start the services from the repository root. The one-shot `migrate` service applies Alembic migrations, and `bootstrap` creates the initial account. On a fresh local project, create the two demo users and seed their tickets. Skip each account creation command if that user already exists.
+
+```bash
 docker compose up -d --build --wait
-docker compose ps -a
-```
-
-If you already have a checkout, start from its root directory rather than cloning it again.
-
-The initializer creates an ignored `.env` with independent random database and bootstrap-account passwords. It never overwrites an existing file. Open `.env` privately to read `BOOTSTRAP_USERNAME` and `BOOTSTRAP_PASSWORD`; do not include credentials in commits, screenshots or review comments.
-
-If host Python is unavailable, copy `.env.example` to `.env` and replace both password placeholders with independent random passwords before starting the containers.
-
-After startup:
-
-- Health check: <http://127.0.0.1:8000/health>.
-- Browser test client: <http://127.0.0.1:8000/>.
-- Interactive API documentation: <http://127.0.0.1:8000/docs>.
-- `migrate` and `bootstrap` should exit with code 0; these are one-shot services.
-- `api` should be healthy and `worker` should remain running. PostgreSQL has no published host port.
-
-## Team workflow and shared access
-
-Develop on separate branches and submit pull requests. PRs run **Backend CI** with isolated PostgreSQL and fixed-mode smoke tests. An independent reviewer approves the final PR head. Merging into protected `main` starts **Release runtime image**, which verifies the PR authorization and tests the merged SHA. After both pass, it publishes to GHCR and automatically deploys the verified digest over SSH. The Manager runs migrations, rolls the API and worker replicas and checks their health. Manual rollback requires separate approval in the `production` Environment. See the [Owner settings and rollback procedure](docs/CLOUD_DEPLOYMENT.md#approved-rolling-releases-and-rollback) and [one-time Manager commands](docs/CLOUD_DEPLOYMENT.md#one-time-manager-initialization).
-
-For a shared **development** Compose environment, one maintainer updates it after merge:
-
-```bash
-git pull --ff-only
-docker compose up -d --build --wait
-docker compose exec -T api python -m app.smoke
-```
-
-Run this update from the agreed integration branch, with a clean shared checkout. Do not switch branches or modify the shared database concurrently. Members can also use independent checkouts for isolated development.
-
-By default, the API binds to the server's loopback address. To reach a remote team's development server, keep this SSH tunnel open on your own machine:
-
-```bash
-ssh -N -L 18000:127.0.0.1:8000 your-user@your-server
-```
-
-Then open <http://127.0.0.1:18000/docs> or use `http://127.0.0.1:18000` as the Postman base URL. The maintainer supplies the actual server address and SSH access.
-
-Development authentication uses HTTP Basic with salted scrypt password hashes. Use an SSH tunnel or HTTPS. A shared HTTPS endpoint requires a separately configured reverse proxy and certificate; changing `API_BIND_HOST` alone does not provide TLS. The final login/session mechanism can be refined later.
-
-### Individual accounts
-
-Create a separate account for each team member:
-
-```bash
 docker compose run --rm admin create-user alice
 docker compose run --rm admin create-user bob
+docker compose run --rm admin seed-demo-tickets alice bob
 ```
 
-The command asks for and confirms the password without placing it in shell history. Usernames contain 1–64 ASCII letters, digits, dots, hyphens or underscores and begin with a letter or digit. They are normalized to lowercase. Development passwords must contain at least one ASCII character. Each account can access only its own conversations, messages and jobs.
+### Storage configuration
 
-To change an existing password:
+Local Compose stores PostgreSQL data in the named `postgres_data` volume. In Swarm, a placement constraint keeps PostgreSQL on the node with the mounted DigitalOcean Volume. Scheduled backups go to private Spaces so a database can be restored separately. [Volume setup](docs/CLOUD_DEPLOYMENT.md#persistent-digitalocean-volume)
 
-```bash
-docker compose run --rm admin set-password alice
-```
+### Local development and testing
 
-Editing `.env` does not reset an existing account. Bootstrap deliberately preserves stored passwords. If you change the bootstrap account's password, also update its `.env` credential and recreate the relevant services before using `app.smoke`.
+Open <http://127.0.0.1:8000/> and sign in as Alice using the password set during account creation. In fixed mode, send `Prepare a refund for ticket 391`. On fresh demo data the proposal shows CAD 129.99. Open the same conversation in a second window using the same account and click **Approve** there. The first window should show **Completed** without a refresh. Open **View refund details** to check the amount applied. Re-seeding preserves completed refunds, so a subsequent request for ticket 391 reports that it is already resolved.
 
-### Independent environments on one host
-
-Use separate checkout directories, project names and API ports. For example, in a new checkout:
-
-```bash
-python scripts/init_env.py --project-name agenthub-alice --api-port 8001
-docker compose up -d --build --wait
-```
-
-`COMPOSE_PROJECT_NAME` separates containers, networks, volumes and image names; the API port avoids host-port collisions. Do not reuse a project name across independent environments. Each environment reaches its own database at `db:5432` inside its Compose network.
-
-## Try the API
-
-In Swagger UI, click **Authorize** and enter your assigned credentials. In Postman, select **Authorization → Basic Auth**. The business endpoints require authentication; `/health` does not.
-
-1. Call `POST /conversations` with the following JSON. Save the returned `id` as `conversation_id`.
-
-   ```json
-   {"title": "My first backend test"}
-   ```
-
-   The response is `201 Created`. Sending `{}` uses the title `New conversation`.
-
-2. Call `POST /conversations/{conversation_id}/messages`:
-
-   ```json
-   {
-     "content": "Hello",
-     "submission_key": "cbd2fe4d-3781-4856-b416-44242a730dac"
-   }
-   ```
-
-   The `202 Accepted` response contains `message_id` and `job_id`. Reuse the same key only when retrying the same submission. A genuinely new message needs a new UUID. Reusing a key with different text returns `409 Conflict`.
-
-3. Call `GET /conversations/{conversation_id}/messages`. The worker checks for work every second by default. You should see `Hello` and `Message received.`; the reply's `reply_to_message_id` points to the user message.
-
-4. Call `GET /jobs/{job_id}` to distinguish `QUEUED`, `RUNNING`, `SUCCEEDED` and `FAILED` work.
-
-Generate a UUID with `[guid]::NewGuid()` in PowerShell or `python -c "import uuid; print(uuid.uuid4())"` where Python is available.
-
-| Endpoint | Purpose |
-| --- | --- |
-| `GET /health` | Check database connectivity and report fixed-reply mode |
-| `GET /me` | Return the authenticated account without password fields |
-| `POST /orders` | Record one order for an active employee account as the configured administrator |
-| `POST /conversations` | Create a conversation owned by the current account |
-| `GET /conversations` | List your conversations, most recently updated first |
-| `POST /conversations/{id}/messages` | Atomically save a message and its job; return stable IDs on retry |
-| `GET /conversations/{id}/messages` | Read ordered history with `after_seq`, `limit`, and saved execution IDs on source messages |
-| `GET /jobs/{id}` | Read the processing state of your message's job |
-| `GET /executions/{id}` | Read the saved refund eligibility, approval decision, continuation status, and applied result |
-
-Both list endpoints default to 100 records and accept `limit` from 1 to 500. Requests for another account's resource return `404`; missing or invalid credentials return `401`; invalid input returns `422`; database unavailability returns `503`.
-
-System-generated defaults, validation errors, CLI prompts, logs and API descriptions are English. Source comments are bilingual. User-provided text remains Unicode and is stored as submitted.
-
-### Record an order
-
-Set `ORDER_ADMIN_USERNAME` in `.env` to an existing account and recreate the API service to enable intake. For Swarm, configure the same variable on the API service as part of a configuration rollout. An empty setting disables intake. Authenticate as that account in Swagger or Postman and send `POST /orders` with a JSON body like this.
-
-```json
-{
-  "order_id": 9011,
-  "assigned_username": "alice",
-  "payment_status": "PAID",
-  "fulfillment_status": "DELIVERED",
-  "paid_total_minor": 12999,
-  "currency": "CAD",
-  "delivered_at": "2026-11-20T12:00:00Z"
-}
-```
-
-`order_id` is a positive 64-bit integer. `assigned_username` is the lowercase username of an active employee account. The remaining fields are optional. Supply amounts in minor currency units and include a timezone with delivery timestamps.
-
-A new order returns `201` with `{"order_id":"9011"}`. Retrying the same number, assignee, and facts returns `200` with the same receipt. A different assignee or facts for an existing number returns `409` with `ORDER_ID_CONFLICT`. An authenticated account without intake access receives `403`. An unknown or inactive assignee returns `404`.
-
-The assigned employee can ask `Can order 9011 be refunded?` in fixed mode and read the result through the existing conversation and execution APIs. Order intake permission does not grant access to another employee's refund data.
-
-### Handle invalid input and request conflicts
-
-Conversation titles and message content containing a NUL character (`U+0000`) return `422` with the affected field in the validation detail. For a conflict when posting a message, deciding a proposal, or recording an order, the API returns `409` with an English `detail` and a stable `code`. For example, reusing a submission key with different text returns the following body.
-
-```json
-{
-  "detail": "submission_key already used for different content",
-  "code": "IDEMPOTENCY_CONFLICT"
-}
-```
-
-| Code | Condition |
-| --- | --- |
-| `IDEMPOTENCY_CONFLICT` | The submission key already belongs to a message with different content. |
-| `CONVERSATION_BUSY` | An active proposal or an earlier unfinished turn blocks the requested action. |
-| `PROPOSAL_EXPIRED` | The decision request found an expired proposal or an existing record of its expiration. |
-| `DECISION_CONFLICT` | A different decision is already saved for this proposal. |
-| `PROPOSAL_VERSION_CONFLICT` | The requested proposal version differs from the current version. |
-| `PROPOSAL_NOT_PENDING` | The proposal has left the approval stage and no expiration reason is available. |
-| `ORDER_ID_CONFLICT` | An existing order uses the same number with a different assignee or different facts. |
-
-Retrying a submission with the same key and content returns its original receipt. Retrying the same proposal decision and version likewise returns the saved decision receipt. When a decision request closes an expired proposal, the API saves the invalidation and its events before returning `PROPOSAL_EXPIRED`.
-
-### Read a saved refund result
-
-In fixed reply mode with [demo orders seeded](docs/WORKER_BASELINE.md#read-only-refund-check), send `Can order 1002 be refunded?`. After the worker replies, read the conversation history and call `GET /executions/{execution_id}` using the ID on the original user message. In this example, `outcome` is `INELIGIBLE`, `reason_codes` contains `WINDOW_EXPIRED`, and `result` is `null`.
-
-For an approved proposal, `decision` contains the saved approval receipt and `resume_job_status` shows the continuation's job status. Once a simulated refund is recorded, `result.refund_amount_minor` contains the applied amount as a decimal string. Use the presence of `result` to display a completed refund. A finished eligibility check can have `status: "COMPLETED"` with `result: null`.
-
-## Verify the live system and persistence
-
-For Swagger or Postman checks, browser refund workflow steps, and a result record template, use the [manual testing guide](docs/MANUAL_TESTING.md).
-
-Run the included smoke check without copying credentials onto the command line:
+Run the API/worker smoke check against the running services, the backend suite against its isolated test database, and the offline browser tests with Node.js:
 
 ```bash
 docker compose exec -T api python -m app.smoke
-```
-
-It creates a conversation, submits a message twice using the same key, waits for the separate worker, verifies a single reply and prints the conversation UUID.
-
-To verify persistence, record that UUID, recreate the containers without deleting volumes, and substitute the UUID below:
-
-```bash
-docker compose down
-docker compose up -d --wait
-docker compose exec -T api python -m app.smoke --verify-conversation YOUR_CONVERSATION_UUID
-```
-
-Ordinary `down` retains the database volume. **Do not use `down --volumes` or `down -v` on a shared environment: those commands delete its database volume.** Persistent volumes are not backups.
-
-## Develop and test
-
-Code is copied into images rather than bind-mounted. Rebuild after editing code:
-
-```bash
-docker compose up -d --build --wait
-docker compose logs --tail 100 api worker
-```
-
-Build and run the test image:
-
-```bash
-docker compose --profile test build test
-docker compose run --rm --no-deps test sh -c "ruff check . && ruff format --check ."
-docker compose run --rm test
-```
-
-Run browser state regressions with Node.js 22 or newer on the host:
-
-```bash
+docker compose --profile test run --rm --build test
 node --test backend/tests/test_chat_client.cjs
 ```
 
-These offline tests cover generated Unicode titles, retry identifiers across chat navigation, private draft cleanup on sign-out, and overlapping history requests. Node is used only for testing; the application needs no Node runtime.
+To check persistence on a local development project, save a conversation, run `docker compose down`, then run `docker compose up -d --wait` and reopen it. Keep the named volume during this check. [Manual test procedures](docs/MANUAL_TESTING.md)
 
-Tests use a separate `test-db` container and the disposable `agenthub_test` database, never the development `db`. Fixtures refuse database names without the `_test` suffix. The test database uses a temporary memory-backed mount and loses its data when stopped.
+## Deployment Information
 
-Integration tests cover message submission, model-provider contracts using stubbed HTTP, fixed replies, ordered conversation context, bounded retries, duplicate requests, ownership, concurrent claims, lease renewal, expired-claim recovery, stale-worker fencing and migrations. Defaults are a 60-second renewable lease and at most three claims. Transient model failures requeue with a delay; non-retryable processing exceptions are recorded as failures.
+- Live URL: https://201-79-149-128.sslip.io/
+- Deployment guide: [cloud deployment](docs/CLOUD_DEPLOYMENT.md) and [cloud operations](docs/CLOUD_OPERATIONS.md)
+- Test evidence: [cloud test report](docs/CLOUD_TEST_REPORT.md)
 
-Stop only the temporary test database, or start a second worker, with:
+## AI Assistance & Verification Summary
 
-```bash
-docker compose stop test-db
-docker compose up -d --scale worker=2 --wait
-```
+> **TODO:** Keep this concise and refer to [ai-session.md](ai-session.md) for details. Do not paste full prompts. Cover:
+>
+> - Where AI meaningfully contributed (architecture exploration, debugging, documentation, tests, …).
+> - One representative mistake or limitation in AI output and how we caught it.
+> - How correctness was verified: integration tests, smoke tests, manual testing, logs, cloud test drills.
 
-## Coordinate schema and dependency changes
+## Individual Contributions
 
-Alembic migrations are committed with application code. The one-shot `migrate` service runs before account initialization; individual API and worker replicas do not run migrations themselves. Serialize updates to the shared environment.
+> **TODO:** Each member writes their own entry. It must match the Git history and pull requests. The proposal's division of labour is the starting point below.
 
-For a schema change:
+| Member | Main responsibilities | Key contributions (PRs, files, tests) |
+| --- | --- | --- |
+| Jinxi Hu | Backend APIs and access control, PostgreSQL storage and job queue, refund approvals and order intake, server-side SSE, and integration testing. | Chat API and durable job queue ([initial implementation](https://github.com/RavenHu001/ECE1779-Project-AgentHub/commit/405365f)). Refund eligibility, approval, and saved outcomes ([#3](https://github.com/RavenHu001/ECE1779-Project-AgentHub/pull/3), [#4](https://github.com/RavenHu001/ECE1779-Project-AgentHub/pull/4), [#8](https://github.com/RavenHu001/ECE1779-Project-AgentHub/pull/8), [#15](https://github.com/RavenHu001/ECE1779-Project-AgentHub/pull/15)). Ordered SSE replay across API replicas ([#7](https://github.com/RavenHu001/ECE1779-Project-AgentHub/pull/7)). Request validation, conflict codes, and idempotent order intake ([#12](https://github.com/RavenHu001/ECE1779-Project-AgentHub/pull/12), [#20](https://github.com/RavenHu001/ECE1779-Project-AgentHub/pull/20)). Worker and browser regression fixes ([#1](https://github.com/RavenHu001/ECE1779-Project-AgentHub/pull/1), [#6](https://github.com/RavenHu001/ECE1779-Project-AgentHub/pull/6), [#9](https://github.com/RavenHu001/ECE1779-Project-AgentHub/pull/9), [#10](https://github.com/RavenHu001/ECE1779-Project-AgentHub/pull/10)). |
+| Shawn Chen | Agent execution | TODO |
+| Chengxi Xiong | Chat, task progress, history, approvals, and live updates | Connected the chat UI to SSE and handled reconnection, replay, and duplicate events ([#6](https://github.com/RavenHu001/ECE1779-Project-AgentHub/pull/6), [#10](https://github.com/RavenHu001/ECE1779-Project-AgentHub/pull/10)). Added a refund details view and showed the saved reason when a proposal became invalid ([#10](https://github.com/RavenHu001/ECE1779-Project-AgentHub/pull/10), [#16](https://github.com/RavenHu001/ECE1779-Project-AgentHub/pull/16)). Added [browser client tests](backend/tests/test_chat_client.cjs) for expired sessions, late responses after switching chats, and refund details. |
+| Yuzhe Zou | Cloud and delivery | TODO |
 
-1. Update `backend/app/models.py` on your branch.
-2. Add a new migration rather than changing a revision that has already been applied.
-3. Review the SQL and test upgrades in an isolated environment.
-4. Reconcile migration branches with other contributors before updating the shared database.
+## Lessons Learned and Concluding Remarks
 
-Inspect migration state:
+A staff member clicking **Approve** and a worker finishing a refund are two separate events. Showing the refund as applied at approval time would give staff the wrong answer if the order changed before execution. The details view therefore uses the saved execution result. The same distinction matters after a disconnect: the browser replays missed events, ignores duplicates and prevents an older status from replacing a newer result. Our browser regression tests cover those timing cases. [Live update behavior](docs/LIVE_UPDATES.md)
 
-```bash
-docker compose run --rm migrate alembic current
-docker compose run --rm migrate alembic heads
-```
-
-To generate a revision into your independent checkout, temporarily mount the source directory:
-
-```bash
-docker compose run --rm --user 0 --volume "${PWD}/backend:/app" migrate alembic revision --autogenerate -m add_example
-```
-
-On Linux, generated files may need their ownership adjusted after this root invocation. Review generated operations, particularly data conversions and drops, then rebuild. Do not repair a populated shared database by deleting volumes or downgrading it. Rolling back an image does not roll back its schema.
-
-The original `0001_initial` revision is preserved. `0002_english_defaults` changes the default for future conversation titles to English. Existing titles and messages are not rewritten.
-
-Dependency ranges live in `.in` files; resolved versions live in `.txt` files. Maintainers can regenerate the runtime lock first, then the development lock, with uv:
-
-```bash
-uv pip compile backend/requirements.in --python-version 3.13 --python-platform x86_64-unknown-linux-gnu -o backend/requirements.txt
-uv pip compile backend/requirements-dev.in --python-version 3.13 --python-platform x86_64-unknown-linux-gnu -o backend/requirements-dev.txt
-```
-
-Rebuild, test and review both dependency changes together.
-
-## Repository layout
-
-```text
-.github/workflows/ci.yml   Container builds, lint and integration tests
-.env.example              Shareable configuration template
-compose.yaml              Runtime, migrations, tools and isolated test services
-scripts/init_env.py        Ignored configuration and random-credential generator
-backend/app/               API, authentication, models, worker and admin commands
-backend/migrations/        Versioned database migrations
-backend/tests/             PostgreSQL integration tests
-docs/                      English reviewer documentation and architecture notes
-docs/developer/zh-CN/      Chinese team guides and earlier planning drafts
-```
+Running two API and two worker replicas let Swarm update services one replica at a time, and the cloud drill returned both services to 2/2 after an update and rollback. PostgreSQL and the Swarm manager each run on a single node, so they remain points of failure. Restoring a real Spaces backup demonstrated a recovery path for the database. A useful next exercise is to measure how long that recovery takes before staff can resume processing tickets. [Cloud drills and limitations](docs/CLOUD_TEST_REPORT.md)
