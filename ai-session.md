@@ -21,20 +21,12 @@ The [README](README.md#ai-assistance--verification-summary) summarizes how AI wa
 
 I then ran the revised read-only check on the DigitalOcean manager. It counted one healthy PostgreSQL task, two API tasks and two worker tasks. That was enough to accept the checker fix. The original failure's cause remained unconfirmed, and this check did not exercise a fresh deployment.
 
-## Session 2: TODO title
+## Example 2. Why use PostgreSQL for the job queue?
 
-**Prompt**
+**Design question, paraphrased from the project proposal.** How should the API queue jobs so that a separate worker can process them and recover unfinished work after an interruption?
 
-```text
-TODO
-```
+**What ChatGPT suggested.** Use a separate queue service to dispatch work to the worker. [Proposal discussion](docs/AgentHub_Project_Proposal.md#exploration-and-evaluation)
 
-**AI response**
+**Our decision.** We already needed PostgreSQL for conversations and refund records. With the workload we expected, keeping the queue there let us run one fewer service. PostgreSQL handles both application storage and job coordination. The API saves each user message and its job in the same transaction. Workers use row locks to claim jobs and can reclaim unfinished work once its lease expires. [Queue implementation and recovery](docs/DEVELOPMENT_HANDOFF.md#current-architecture)
 
-> TODO
-
-**What we did with it**
-
-TODO
-
-<!-- Optional: add Session 3 and Session 4 with the same structure. -->
+**Verification.** The isolated PostgreSQL suite used real worker process kills to exercise recovery. A separate concurrency test processed two approved proposals for the same order in parallel. One completed, the other was invalidated, and PostgreSQL contained exactly one applied resolution. [Worker recovery results](docs/evaluation/README.md#recorded-local-verification) · [Refund concurrency test](backend/tests/test_resolution_workflow.py)
