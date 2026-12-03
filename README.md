@@ -160,9 +160,7 @@ To check persistence on a local development project, save a conversation, run `d
 
 ## Deployment Information
 
-> **TODO:** Confirm the live URL and keep the deployment online until grading is complete.
-
-- Live URL: TODO
+- Live URL: https://201-79-149-128.sslip.io/
 - Deployment guide: [cloud deployment](docs/CLOUD_DEPLOYMENT.md) and [cloud operations](docs/CLOUD_OPERATIONS.md)
 - Test evidence: [cloud test report](docs/CLOUD_TEST_REPORT.md)
 
