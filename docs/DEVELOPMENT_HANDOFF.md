@@ -15,7 +15,7 @@ git status --short --branch
 git log -8 --oneline origin/main
 ```
 
-Start subsequent work on a branch from current `origin/main`, for example `git switch -c codex/<task-name> origin/main` with a real task name. Check for local edits before switching. The [README](../README.md#team-workflow-and-shared-access) covers shared development environments, individual accounts and migration coordination.
+Start subsequent work on a branch from current `origin/main`, for example `git switch -c codex/<task-name> origin/main` with a real task name. Check for local edits before switching. The [README](DEVELOPER_GUIDE.md#team-workflow-and-shared-access) covers shared development environments, individual accounts and migration coordination.
 
 On Windows, start Docker Desktop with its Linux engine and WSL 2. Finish Windows feature setup and restart if prompted. From the clone root run:
 
@@ -83,9 +83,9 @@ The [read-only refund check](WORKER_BASELINE.md#read-only-refund-check) evaluate
 
 The [read-only ticket lookup](WORKER_BASELINE.md#read-only-ticket-lookup) resolves a ticket and its linked order for the signed-in account. Fixed mode can [prepare a refund proposal](WORKER_BASELINE.md#prepare-a-refund-proposal) and [apply a simulated resolution after explicit approval](WORKER_BASELINE.md#approve-or-reject-a-refund-proposal). [Live updates](LIVE_UPDATES.md) stream conversation changes over SSE. Cloud orchestration, deployment monitoring and automated backups remain planned. The [original architecture handover](AGENTHUB_TEAM_HANDOVER.md) explains the rationale and alternatives. Its React and cloud diagrams describe proposals. Use current code and team decisions to resolve differences.
 
-For structured refund results, read `execution_id` from the source user message in history and call `GET /executions/{execution_id}` with the same account. A saved check can be `COMPLETED` with an empty `result`. Only a recorded simulated refund supplies an applied amount. [Developer guide](developer/EXECUTION_DETAILS.md) · [API example](../README.md#read-a-saved-refund-result) · [Manual verification](MANUAL_TESTING.md#mt21-read-saved-execution-details)
+For structured refund results, read `execution_id` from the source user message in history and call `GET /executions/{execution_id}` with the same account. A saved check can be `COMPLETED` with an empty `result`. Only a recorded simulated refund supplies an applied amount. [Developer guide](developer/EXECUTION_DETAILS.md) · [API example](DEVELOPER_GUIDE.md#read-a-saved-refund-result) · [Manual verification](MANUAL_TESTING.md#mt21-read-saved-execution-details)
 
-Message submission and proposal decision conflicts return HTTP `409` with a stable `code` and the existing `detail`. Conversation titles and message content containing NUL return `422` before the request can write records. [Developer guide](developer/REQUEST_ERROR_CODES.md) · [API example](../README.md#handle-invalid-input-and-request-conflicts)
+Message submission and proposal decision conflicts return HTTP `409` with a stable `code` and the existing `detail`. Conversation titles and message content containing NUL return `422` before the request can write records. [Developer guide](developer/REQUEST_ERROR_CODES.md) · [API example](DEVELOPER_GUIDE.md#handle-invalid-input-and-request-conflicts)
 
 For a fresh Codex chat, a useful starting prompt is:
 

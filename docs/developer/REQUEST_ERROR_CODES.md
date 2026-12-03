@@ -1,6 +1,6 @@
 # Chat Request Validation and Conflict Responses
 
-AgentHub returns HTTP `422` when a conversation title or message contains a NUL character. Message submission and proposal decision conflicts return HTTP `409` with the existing English `detail` and a machine-readable `code`. These responses let API clients distinguish input errors, actions blocked by another turn, and stale or conflicting decisions. [API quick reference](../../README.md#handle-invalid-input-and-request-conflicts)
+AgentHub returns HTTP `422` when a conversation title or message contains a NUL character. Message submission and proposal decision conflicts return HTTP `409` with the existing English `detail` and a machine-readable `code`. These responses let API clients distinguish input errors, actions blocked by another turn, and stale or conflicting decisions. [API quick reference](../DEVELOPER_GUIDE.md#handle-invalid-input-and-request-conflicts)
 
 ## Validate text before writing
 
@@ -51,4 +51,4 @@ docker compose --profile test build test
 docker compose run --rm test pytest -q tests/test_backend.py tests/test_resolution_workflow.py
 ```
 
-The suites check that NUL validation leaves storage untouched, valid Unicode and whitespace survive, all public conflict codes carry their existing details, and identical retries return their original receipts. The approval tests cover expiration detected by the request or the worker, legacy records without an expiration event, and rollback when writing the event batch fails. To check the running API and worker, follow the fixed-mode smoke setup and repeat the duplicate submission example with a changed message body. [Local validation commands](../DEVELOPMENT_HANDOFF.md#validate-changes) · [Submission example](../../README.md#try-the-api)
+The suites check that NUL validation leaves storage untouched, valid Unicode and whitespace survive, all public conflict codes carry their existing details, and identical retries return their original receipts. The approval tests cover expiration detected by the request or the worker, legacy records without an expiration event, and rollback when writing the event batch fails. To check the running API and worker, follow the fixed-mode smoke setup and repeat the duplicate submission example with a changed message body. [Local validation commands](../DEVELOPMENT_HANDOFF.md#validate-changes) · [Submission example](../DEVELOPER_GUIDE.md#try-the-api)

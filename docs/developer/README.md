@@ -1,6 +1,6 @@
 # Developer Documentation
 
-Chinese-language explanations for the team are grouped under `zh-CN/`. Reviewers can use the English [setup guide](../../README.md) and [database reference](../BACKEND_DATABASE.md) without reading these notes.
+Chinese-language explanations for the team are grouped under `zh-CN/`. Reviewers can use the English [setup guide](../DEVELOPER_GUIDE.md) and [database reference](../BACKEND_DATABASE.md) without reading these notes.
 
 | Document | Scope |
 | --- | --- |

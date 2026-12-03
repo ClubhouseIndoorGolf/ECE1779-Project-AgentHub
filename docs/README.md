@@ -1,6 +1,6 @@
 # AgentHub Documentation
 
-The [repository README](../README.md) is the English entry point for reviewers and team members. It describes what currently runs, how to start it and how to exercise its API.
+The [repository README](../README.md) is the final project report and the English entry point for reviewers. The [developer guide](DEVELOPER_GUIDE.md) describes what currently runs, how to start it and how to exercise its API.
 
 | Document | Purpose and status |
 | --- | --- |
@@ -8,7 +8,7 @@ The [repository README](../README.md) is the English entry point for reviewers a
 | [Chat management](CHAT_MANAGEMENT.md) | Rename, pin and delete controls, API contracts and migration notes |
 | [Agent execution completion plan](EXECUTION_COMPLETION_PLAN.md) | Review of main at `506bc66`, instructor feedback, remaining worker/model work and evaluation criteria |
 | [Agent execution contract](AGENT_EXECUTION.md) | Implemented bounded model tools, checkpoints, stale approval checks, migration and SSE/API handoff |
-| [Setup and team workflow](../README.md) | Current Docker services, accounts, shared access, API examples, tests and migration workflow |
+| [Setup and team workflow](DEVELOPER_GUIDE.md) | Current Docker services, accounts, shared access, API examples, tests and migration workflow |
 | [Code structure](CODE_STRUCTURE.md) | A concise map of services, source modules, migrations, tests and the message flow |
 | [Technology stack](TECH_STACK.md) | Current languages, libraries, versions, responsibilities and selection rationale |
 | [Backend database reference](BACKEND_DATABASE.md) | Current chat and refund check tables, constraints and transaction boundaries |

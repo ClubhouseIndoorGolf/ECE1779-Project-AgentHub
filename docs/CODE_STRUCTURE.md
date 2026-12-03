@@ -1,6 +1,6 @@
 # Backend Code Structure
 
-The current backend accepts authenticated chat messages, saves them in PostgreSQL, and uses a separate worker to produce a fixed reply or an optional model-generated answer. This guide explains where that behavior lives. For the latest model settings, limits and startup options, use [Worker baseline](WORKER_BASELINE.md); for general startup commands, use the [team guide](../README.md).
+The current backend accepts authenticated chat messages, saves them in PostgreSQL, and uses a separate worker to produce a fixed reply or an optional model-generated answer. This guide explains where that behavior lives. For the latest model settings, limits and startup options, use [Worker baseline](WORKER_BASELINE.md); for general startup commands, use the [team guide](DEVELOPER_GUIDE.md).
 
 ## Repository map
 
@@ -129,7 +129,8 @@ Integration tests exercise controlled success and failure conditions. `smoke.py`
 | `.gitignore` | Excludes credentials, virtual environments and generated caches from Git |
 | `.gitattributes` | Normalizes source and documentation line endings across platforms |
 | `backend/.dockerignore` | Excludes unnecessary local files from the Docker build context |
-| `README.md` | Current English startup, API and team workflow guide |
+| `README.md` | Final project report: motivation, features, user and development guides, deployment and contributions |
+| `docs/DEVELOPER_GUIDE.md` | Detailed English startup, API and team workflow guide |
 | `docs/README.md` | English documentation index |
 | `docs/AGENTHUB_TEAM_HANDOVER.md` | Original English architecture proposal, including future capabilities |
 | `docs/BACKEND_DATABASE.md` and `docs/MANUAL_TESTING.md` | Current schema reference and manual checks with result templates |

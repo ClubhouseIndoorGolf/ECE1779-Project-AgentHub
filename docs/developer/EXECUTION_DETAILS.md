@@ -1,6 +1,6 @@
 # Refund Execution Details
 
-AgentHub stores the eligibility check, human decision, and any simulated refund for a user turn. API clients read the source message's `execution_id` from conversation history, then use it to retrieve the saved workflow state with `GET /executions/{execution_id}`. The same ID remains addressable as a proposal moves through approval and execution. [API example](../../README.md#read-a-saved-refund-result)
+AgentHub stores the eligibility check, human decision, and any simulated refund for a user turn. API clients read the source message's `execution_id` from conversation history, then use it to retrieve the saved workflow state with `GET /executions/{execution_id}`. The same ID remains addressable as a proposal moves through approval and execution. [API example](../DEVELOPER_GUIDE.md#read-a-saved-refund-result)
 
 ## From a message to a saved execution
 
