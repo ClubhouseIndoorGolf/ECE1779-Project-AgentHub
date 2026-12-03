@@ -18,7 +18,7 @@ Video: TODO
 
 | Name | Student number | Preferred email |
 | --- | --- | --- |
-| Jinxi Hu | TODO | TODO |
+| Jinxi Hu | 1013561405 | jinxi.hu@mail.utoronto.ca |
 | Shawn Chen | TODO | TODO |
 | Chengxi Xiong | TODO | TODO |
 | Yuzhe Zou | TODO | TODO |
