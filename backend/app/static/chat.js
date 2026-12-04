@@ -735,7 +735,13 @@ function describeExecution(detail) {
     step("Stopped before the refund was applied", "stopped");
     return { title: "Refund stopped", subtitle: notApplied, tone: "stopped", steps };
   }
-  if (detail.status === "QUEUED" || detail.status === "RUNNING" || job === "QUEUED" || job === "RUNNING") {
+  // A queued continuation has not been claimed by a worker yet, so it must not read as in progress.
+  // Check QUEUED first, in the same order as the recheck step above.
+  // 排队中的后续任务尚未被 worker 领取，不能显示为进行中；与上方复核步骤一样先判断 QUEUED。
+  if (detail.status === "QUEUED" || job === "QUEUED") {
+    return { title: "Approved refund queued", subtitle: order, tone: "waiting", steps };
+  }
+  if (detail.status === "RUNNING" || job === "RUNNING") {
     if (detail.revalidated_at) step("Applying the refund", "running");
     return { title: "Applying the approved refund", subtitle: order, tone: "running", steps };
   }
@@ -818,20 +824,20 @@ function showMessages(rows, waiting = false) {
   const previousScroll = pane.scrollTop;
   $("chat").classList.toggle("has-messages", rows.length > 0 || waiting);
   $("messages").replaceChildren();
-  // Requests without a proposal card show their details entry under the next AgentHub reply,
-  // or below the request's activity while that reply has not been saved yet.
-  // 没有方案卡片的请求在下一条 AgentHub 回复下显示详情入口；回复尚未保存时显示在进度下方。
-  let pendingDetail = null;
-  const flushPendingDetail = () => {
-    if (pendingDetail === null) return;
-    const entry = document.createElement("div");
-    entry.className = "refund-details-entry";
-    entry.append(refundDetailsButton(pendingDetail, "Refund details", "reply-details"));
-    $("messages").append(entry);
-    pendingDetail = null;
-  };
+  // Requests without a proposal card show their details entry under their own AgentHub reply,
+  // matched by reply_to_message_id because replies can arrive out of order. Until that reply is
+  // saved, the entry stays below the request's activity.
+  // 没有方案卡片的请求在其对应的 AgentHub 回复下显示详情入口；回复可能乱序到达，因此按
+  // reply_to_message_id 匹配来源请求。回复尚未保存时，入口显示在该请求的进度下方。
+  const replied = new Set(rows.filter(row => row.role === "assistant" && row.reply_to_message_id)
+    .map(row => row.reply_to_message_id));
+  const detailBySource = new Map();
   for (const row of rows) {
-    if (row.role === "user") flushPendingDetail();
+    if (row.role === "user" && row.id != null && row.execution_id && !row.proposal) {
+      detailBySource.set(row.id, row.execution_id);
+    }
+  }
+  for (const row of rows) {
     const article = document.createElement("article");
     article.className = "message " + row.role;
     const label = document.createElement("strong");
@@ -841,21 +847,24 @@ function showMessages(rows, waiting = false) {
     // 始终通过 textContent 写入用户与模型内容，避免执行文本中的 HTML。
     text.textContent = row.content;
     article.append(label, text);
-    if (row.role === "assistant" && pendingDetail !== null) {
-      article.append(refundDetailsButton(pendingDetail, "Refund details", "reply-details"));
-      pendingDetail = null;
+    if (row.role === "assistant" && detailBySource.has(row.reply_to_message_id)) {
+      article.append(refundDetailsButton(detailBySource.get(row.reply_to_message_id), "Refund details", "reply-details"));
     }
     $("messages").append(article);
     if (row.activity) $("messages").append(renderActivity(row.activity, row.proposal));
+    if (row.role === "user" && row.execution_id && !row.proposal && !(row.id != null && replied.has(row.id))) {
+      const entry = document.createElement("div");
+      entry.className = "refund-details-entry";
+      entry.append(refundDetailsButton(row.execution_id, "Refund details", "reply-details"));
+      $("messages").append(entry);
+    }
     // Rebuild cards from the same history snapshot as their originating messages.
     // 方案卡片和来源消息使用同一份历史快照进行重建。
-    if (row.execution_id && !row.proposal) pendingDetail = row.execution_id;
     if (row.proposal) {
       $("messages").append(renderProposal(row.proposal, row.execution_id));
       if (row.proposal.status === "QUEUED" || row.proposal.status === "RUNNING") watchResolution(row.proposal);
     }
   }
-  flushPendingDetail();
   if (waiting && !rows.some(row => row.activity && ["QUEUED", "RUNNING"].includes(row.activity.status))) {
     // The waiting row is local presentation state, never a persisted assistant message.
     // 等待提示仅属于本地界面状态，不会作为助手消息写入数据库。

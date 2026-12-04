@@ -1421,7 +1421,7 @@ test("an open refund dialog shows a live invalidation with its saved reason and 
   await until(() => historyReads === 2);
   await detailButtons(client.element("messages"))[0].listeners.get("click")();
   const view = () => readRefundDialog(client);
-  assert.equal(view().title, "Applying the approved refund");
+  assert.equal(view().title, "Approved refund queued");
   assert.equal(view().status, "Queued");
   assert.ok(!view().text.includes("no longer valid"));
 
@@ -1439,7 +1439,22 @@ test("an open refund dialog shows a live invalidation with its saved reason and 
     + new Date("2026-11-23T10:00:00Z").toLocaleString());
 });
 
-test("refund details open from the proposal card or the next reply, never from the request bubble", async () => {
+test("a queued approved refund has its own headline, and only a running one reads as in progress", async () => {
+  const base = { outcome: "ELIGIBLE", order_id: "1001", reason_codes: [], result: null,
+    decision: { decision: "APPROVE" }, invalidation_reason: null, revalidated_at: null };
+  const queued = await executionDetailClient({ ...base, status: "QUEUED", resume_job_status: "QUEUED" }).open();
+  assert.equal(queued.title, "Approved refund queued");
+  assert.equal(queued.status, "Queued");
+  assert.deepEqual(queued.steps.slice(1), ["You approved the proposal", "Waiting to recheck the order"]);
+  assert.ok(!queued.text.includes("Applying"));
+
+  const running = await executionDetailClient({ ...base, status: "RUNNING", resume_job_status: "RUNNING" }).open();
+  assert.equal(running.title, "Applying the approved refund");
+  assert.equal(running.status, "In progress");
+  assert.equal(running.steps.at(-1), "Rechecking the order");
+});
+
+test("refund details open from the proposal card or the matching reply, never from the request bubble", async () => {
   const opened = [];
   const client = createClient(async url => {
     opened.push(url);
@@ -1449,11 +1464,11 @@ test("refund details open from the proposal card or the next reply, never from t
     currency: "CAD", delivered_at: "2026-11-19T00:00:00Z", policy_version: "DEMO", proposed_ticket_status: "RESOLVED",
     customer_reply: "Done", expires_at: "2026-11-20T00:00:00Z" };
   client.run(`showMessages(${JSON.stringify([
-    { role: "user", content: "Refund 391", execution_id: "ex-card", proposal },
-    { role: "assistant", content: "Applied." },
-    { role: "user", content: "Refund 392", execution_id: "ex-reply" },
-    { role: "assistant", content: "Not eligible." },
-    { role: "user", content: "Refund 393", execution_id: "ex-pending" },
+    { id: "m1", role: "user", content: "Refund 391", execution_id: "ex-card", proposal },
+    { id: "m2", role: "assistant", content: "Applied.", reply_to_message_id: "m1" },
+    { id: "m3", role: "user", content: "Refund 392", execution_id: "ex-reply" },
+    { id: "m4", role: "assistant", content: "Not eligible.", reply_to_message_id: "m3" },
+    { id: "m5", role: "user", content: "Refund 393", execution_id: "ex-pending" },
   ])})`);
   const rows = client.element("messages").children;
   // No request bubble carries the entry any more.
@@ -1482,4 +1497,48 @@ test("refund details open from the proposal card or the next reply, never from t
     await button.listeners.get("click")();
   }
   assert.deepEqual(opened, ["/executions/ex-card", "/executions/ex-reply", "/executions/ex-pending"]);
+});
+
+test("refund details follow reply_to_message_id when replies arrive after a later request", async () => {
+  const opened = [];
+  const client = createClient(async url => {
+    opened.push(url);
+    return response({ order_id: "1", outcome: "INELIGIBLE", reason_codes: [], status: "COMPLETED", result: null });
+  });
+  // The refund check was sent before the earlier ordinary message got its reply, so both
+  // requests precede both replies, and the ordinary reply comes first.
+  // 退款检查在前一条普通消息收到回复之前发出，因此两条请求都排在两条回复之前，且普通回复先出现。
+  const rows = [
+    { id: "m1", role: "user", content: "Hello" },
+    { id: "m2", role: "user", content: "Check ticket 392", execution_id: "ex-392" },
+    { id: "m3", role: "assistant", content: "Hi there.", reply_to_message_id: "m1" },
+    { id: "m4", role: "assistant", content: "Not eligible.", reply_to_message_id: "m2" },
+  ];
+  const render = history => {
+    client.run(`showMessages(${JSON.stringify(history)})`);
+    return client.element("messages").children;
+  };
+
+  let messages = render(rows);
+  const ordinary = messages.find(row => row.children[1]?.textContent === "Hi there.");
+  const refund = messages.find(row => row.children[1]?.textContent === "Not eligible.");
+  assert.equal(detailButtons(ordinary).length, 0);
+  assert.equal(detailButtons(refund).length, 1);
+  assert.equal(detailButtons(client.element("messages")).length, 1);
+  assert.ok(!messages.some(row => row.className === "refund-details-entry"));
+
+  // Before the refund reply is saved, the entry stays under its source request, not the ordinary reply.
+  // 退款回复保存之前，入口留在来源请求下方，而不是挂到普通回复上。
+  messages = render(rows.slice(0, 3));
+  const buttons = detailButtons(client.element("messages"));
+  assert.equal(buttons.length, 1);
+  const source = messages.findIndex(row => row.children[1]?.textContent === "Check ticket 392");
+  assert.equal(messages[source + 1].className, "refund-details-entry");
+  assert.equal(detailButtons(messages.find(row => row.children[1]?.textContent === "Hi there.")).length, 0);
+
+  const dialog = client.element("execution-panel");
+  dialog.showModal = () => { dialog.open = true; };
+  dialog.close = () => { dialog.open = false; };
+  await buttons[0].listeners.get("click")();
+  assert.deepEqual(opened, ["/executions/ex-392"]);
 });
