@@ -9,7 +9,7 @@
 
 ### 2026-11-18
 
-- **Saved refund execution details.** History exposes `execution_id` on the source message of a saved refund check. `GET /executions/{execution_id}` returns the saved eligibility, approval receipt, continuation status, and applied refund for the owning account. Order numbers and amounts in minor units are decimal strings. The history pagination and SSE v2 cursor contracts remain compatible with existing clients. [API example](README.md#read-a-saved-refund-result) · [Verification procedure](docs/MANUAL_TESTING.md#mt21-read-saved-execution-details)
+- **Saved refund execution details.** History exposes `execution_id` on the source message of a saved refund check. `GET /executions/{execution_id}` returns the saved eligibility, approval receipt, continuation status, and applied refund for the owning account. Order numbers and amounts in minor units are decimal strings. The history pagination and SSE v2 cursor contracts remain compatible with existing clients. [API example](docs/DEVELOPER_GUIDE.md#read-a-saved-refund-result) · [Verification procedure](docs/MANUAL_TESTING.md#mt21-read-saved-execution-details)
 - **Local verification.** Passed 126 backend tests on isolated PostgreSQL, 20 offline client tests, and Ruff lint and format checks. The fixed-mode Compose smoke test and MT21 API checks passed against the running API and worker.
 
 ### 2026-11-16

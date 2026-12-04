@@ -2,7 +2,7 @@
 
 The implemented backend uses **Python, FastAPI, PostgreSQL and Docker Compose**. It accepts authenticated messages, saves durable jobs and produces fixed or optional OpenAI model replies through a separate worker. See [Worker baseline](WORKER_BASELINE.md) for the latest execution behavior and model configuration.
 
-For source responsibilities, see the [code structure guide](CODE_STRUCTURE.md). For startup commands, see the [team guide](../README.md). A [Chinese version](developer/zh-CN/TECH_STACK.md) is available for developers.
+For source responsibilities, see the [code structure guide](CODE_STRUCTURE.md). For startup commands, see the [team guide](DEVELOPER_GUIDE.md). A [Chinese version](developer/zh-CN/TECH_STACK.md) is available for developers.
 
 ## Application and database
 

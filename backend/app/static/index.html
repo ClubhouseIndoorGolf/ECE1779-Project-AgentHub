@@ -7,8 +7,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
   <title>AgentHub</title>
-  <link rel="stylesheet" href="/static/style.css?v=chat-management-1">
-  <script src="/static/chat.js?v=browser-session-1" defer></script>
+  <link rel="stylesheet" href="/static/style.css?v=refund-details-2">
+  <script src="/static/chat.js?v=refund-details-3" defer></script>
 </head>
 <body>
   <!-- Reuse inline SVG symbols for controls without external icon fonts or image requests.
@@ -71,11 +71,13 @@
       <footer class="app-footer"><span><span class="connection-dot"></span><span id="connection-label">Local workspace</span></span><span>Enter to send <span class="footer-divider">·</span> Shift + Enter for a new line</span></footer>
     </main>
   </div>
-  <dialog id="execution-panel" class="login-dialog" aria-labelledby="execution-title">
-    <h2 id="execution-title">Saved refund details</h2>
+  <!-- The summary comes first; steps explain how the saved outcome was reached.
+       先显示结论，再用步骤说明已保存的结果是如何得出的。 -->
+  <dialog id="execution-panel" class="login-dialog refund-dialog" aria-labelledby="execution-title">
+    <h2 id="execution-title">Refund details</h2>
     <p id="execution-status" role="status"></p>
-    <dl id="execution-fields"></dl>
-    <form method="dialog"><button class="primary-button">Close</button></form>
+    <div id="execution-fields"></div>
+    <form method="dialog"><button class="primary-button">Done</button></form>
   </dialog>
   <!-- Native dialog provides modal focus handling; credentials are submitted only to the same-origin API.
        原生 dialog 提供模态焦点管理；凭据仅提交给同源 API，脚本不会将其写入本地存储。 -->

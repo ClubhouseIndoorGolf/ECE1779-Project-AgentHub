@@ -85,6 +85,13 @@ function visibleText(element) {
   return [element.textContent, ...element.children.map(visibleText)].join(" ");
 }
 
+// Find every refund details entry in render order, wherever it is placed.
+// 按渲染顺序查找所有退款详情入口，无论它们位于何处。
+function detailButtons(element) {
+  const own = String(element.className || "").includes("refund-details-button") ? [element] : [];
+  return [...own, ...element.children.flatMap(detailButtons)];
+}
+
 test("right-click and ellipsis menus persist Unicode rename and pin changes", async () => {
   let saved = { id: "chat-a", title: "Original", is_pinned: false };
   const updates = [];
@@ -1193,8 +1200,24 @@ test("a rejected snapshot cursor is replaced and replayed duplicates are ignored
   assert.equal(client.run("stream.cursor"), "v2:9007199254740993");
 });
 
-/** Open the refund details dialog from a history row and read its fields as label/value pairs.
- * 从历史消息打开退款详情弹窗，并以“标签/值”形式读取其中的字段。
+/** Read the refund dialog as its headline, step texts and visible text.
+ * 将退款详情弹窗读取为结论、步骤文字和全部可见文本。
+ */
+function readRefundDialog(client) {
+  const [summary, steps, facts] = client.element("execution-fields").children;
+  if (!summary) return { title: "", steps: [], text: "" };
+  const title = summary.children[1].children[0].textContent;
+  return {
+    title,
+    subtitle: summary.children[1].children[1].textContent,
+    steps: steps.children.map(row => visibleText(row.children[1]).replace(/\s+/g, " ").trim()),
+    status: facts.children[3].children[0].textContent,
+    text: visibleText(client.element("execution-fields")),
+  };
+}
+
+/** Open the refund details dialog from a history row and read it.
+ * 从历史消息打开退款详情弹窗并读取内容。
  */
 function executionDetailClient(detail) {
   let reads = 0;
@@ -1207,13 +1230,10 @@ function executionDetailClient(detail) {
   dialog.showModal = () => { dialog.open = true; };
   dialog.close = () => { dialog.open = false; };
   client.run("showMessages([{role:'user', content:'Refund', execution_id:'ex-1'}])");
-  const button = client.element("messages").children[0].children[2];
+  const [button] = detailButtons(client.element("messages"));
   async function open() {
     await button.listeners.get("click")();
-    const children = client.element("execution-fields").children;
-    const fields = new Map();
-    for (let i = 0; i < children.length; i += 2) fields.set(children[i].textContent, children[i + 1].textContent);
-    return fields;
+    return readRefundDialog(client);
   }
   return { client, dialog, open, reads: () => reads };
 }
@@ -1227,24 +1247,27 @@ test("an approved proposal invalidated by an order change shows why and no appli
     status: "INVALIDATED", invalidation_reason: "ORDER_CHANGED", revalidated_at: "2026-11-21T15:30:00Z",
     decision: { decision: "APPROVE" }, resume_job_status: "SUCCEEDED", result: null,
   });
-  const fields = await open();
-  assert.equal(fields.get("Workflow status"), "INVALIDATED");
-  assert.equal(fields.get("Proposal invalidated"), ORDER_CHANGED_TEXT);
-  assert.equal(fields.get("Verified at"), new Date("2026-11-21T15:30:00Z").toLocaleString());
+  const view = await open();
+  assert.equal(view.title, "Refund not applied");
+  assert.equal(view.status, "No longer valid");
   // Approval and a successful continuation are shown, but they do not prove a refund.
   // 显示审批与后续任务成功，但二者都不能证明已经退款。
-  assert.equal(fields.get("Decision"), "APPROVE");
-  assert.equal(fields.get("Continuation"), "SUCCEEDED");
-  assert.ok(!fields.has("Refund applied"));
-  assert.ok(![...fields.values()].some(value => value.includes("129.99")));
+  assert.deepEqual(view.steps, [
+    "Eligible for refund",
+    "You approved the proposal",
+    "Order rechecked — proposal no longer valid " + ORDER_CHANGED_TEXT + " Checked "
+      + new Date("2026-11-21T15:30:00Z").toLocaleString(),
+  ]);
+  assert.ok(!view.text.includes("129.99"));
+  assert.ok(!view.text.includes("refunded"));
 
   // Closing and reopening reads the saved record again and still shows the saved reason.
   // 关闭后重新打开会再次读取已保存的记录，仍能看到已保存的失效原因。
   dialog.close();
   const reopened = await open();
   assert.equal(reads(), 2);
-  assert.equal(reopened.get("Proposal invalidated"), ORDER_CHANGED_TEXT);
-  assert.ok(!reopened.has("Refund applied"));
+  assert.ok(reopened.text.includes(ORDER_CHANGED_TEXT));
+  assert.ok(!reopened.text.includes("129.99"));
 });
 
 for (const [name, audit] of [
@@ -1257,10 +1280,10 @@ for (const [name, audit] of [
       order_id: "1001", outcome: "ELIGIBLE", reason_codes: [], status: "INVALIDATED",
       decision: null, resume_job_status: null, result: null, ...audit,
     });
-    const fields = await open();
-    assert.equal(fields.get("Proposal invalidated"), GENERIC_INVALIDATION_TEXT);
-    assert.ok(!fields.has("Verified at"));
-    assert.ok(!fields.has("Refund applied"));
+    const view = await open();
+    assert.equal(view.title, "Refund not applied");
+    assert.deepEqual(view.steps, ["Eligible for refund", "Proposal no longer valid " + GENERIC_INVALIDATION_TEXT]);
+    assert.ok(!view.text.includes("Checked "));
   });
 }
 
@@ -1273,10 +1296,16 @@ test("a completed refund shows the applied result amount, and a verification tim
     // 已退款金额取自已保存的 result，即使它与方案金额不同。
     result: { refund_amount_minor: "9007199254740993", currency: "CAD" },
   });
-  const fields = await open();
-  assert.equal(fields.get("Refund applied"), "CAD 90071992547409.93");
-  assert.ok(fields.has("Verified at"));
-  assert.ok(!fields.has("Proposal invalidated"));
+  const view = await open();
+  assert.equal(view.title, "CAD 90071992547409.93 refunded");
+  assert.equal(view.status, "Completed");
+  assert.deepEqual(view.steps, [
+    "Eligible for refund",
+    "You approved the proposal",
+    "Order rechecked before refund " + new Date("2026-11-21T15:30:00Z").toLocaleString(),
+    "Refund applied and ticket resolved",
+  ]);
+  assert.ok(!view.text.includes("no longer valid"));
 });
 
 test("eligibility codes are labelled as eligibility reasons, separate from invalidation", async () => {
@@ -1284,12 +1313,16 @@ test("eligibility codes are labelled as eligibility reasons, separate from inval
     order_id: "1002", outcome: "INELIGIBLE", reason_codes: ["WINDOW_EXPIRED"], status: "COMPLETED",
     invalidation_reason: "ORDER_CHANGED", revalidated_at: null, decision: null, resume_job_status: null, result: null,
   });
-  const fields = await open();
-  assert.equal(fields.get("Eligibility reasons"), "WINDOW_EXPIRED");
-  assert.ok(!fields.has("Reason"));
+  const view = await open();
+  assert.equal(view.title, "Not eligible for a refund");
+  assert.equal(view.subtitle, "Order #1002 · No refund applied");
+  assert.deepEqual(view.steps, ["Not eligible for refund The 30-day refund window has expired."]);
+  // A closed request without a refund is not labelled Completed.
+  // 未退款而结束的请求不会标为 Completed。
+  assert.equal(view.status, "Closed");
   // A stray code on a non-invalidated execution is not presented as invalidation.
   // 未失效的记录即使带有失效代码，也不会显示为方案失效。
-  assert.ok(!fields.has("Proposal invalidated"));
+  assert.ok(!view.text.includes(ORDER_CHANGED_TEXT));
 });
 
 test("a saved execution opens from history and displays only an applied refund as paid", async () => {
@@ -1302,14 +1335,13 @@ test("a saved execution opens from history and displays only an applied refund a
   const dialog = client.element("execution-panel");
   dialog.showModal = () => { dialog.open = true; };
   client.run("showMessages([{role:'user', content:'Refund', execution_id:'ex-1'}])");
-  const click = client.element("messages").children[0].children[2].listeners.get("click");
+  const click = detailButtons(client.element("messages"))[0].listeners.get("click");
   await click();
-  const values = () => client.element("execution-fields").children.map(el => el.textContent);
-  assert.ok(values().includes("ELIGIBLE"));
-  assert.ok(!values().includes("Refund applied"));
+  assert.equal(readRefundDialog(client).title, "No refund applied");
+  assert.ok(!readRefundDialog(client).text.includes("refunded"));
   applied = true;
   await click();
-  assert.ok(values().includes("CAD 90071992547409.93"));
+  assert.equal(readRefundDialog(client).title, "CAD 90071992547409.93 refunded");
 });
 
 test("an open refund dialog updates on SSE and ignores an older in-flight refresh", async t => {
@@ -1337,9 +1369,9 @@ test("an open refund dialog updates on SSE and ignores an older in-flight refres
   await until(() => stream);
   stream.push('event: ready\ndata: {"cursor":"v2:0"}\n\n');
   await until(() => historyReads === 2);
-  await client.element("messages").children[0].children[2].listeners.get("click")();
-  const values = () => client.element("execution-fields").children.map(el => el.textContent);
-  assert.ok(values().includes("WAITING_FOR_APPROVAL"));
+  await detailButtons(client.element("messages"))[0].listeners.get("click")();
+  const view = () => readRefundDialog(client);
+  assert.equal(view().title, "Waiting for your approval");
 
   function push(seq, type) {
     stream.push(`id: v2:${seq}\nevent: ${type}\ndata: ` + JSON.stringify({
@@ -1352,13 +1384,14 @@ test("an open refund dialog updates on SSE and ignores an older in-flight refres
   detail = { ...detail, status: "COMPLETED", resume_job_status: "SUCCEEDED",
     result: { refund_amount_minor: "12999", currency: "CAD" } };
   push(2, "resolution.completed");
-  await until(() => values().includes("CAD 129.99"));
+  await until(() => view().title === "CAD 129.99 refunded");
   resolveQueued();
   await new Promise(resolve => setImmediate(resolve));
 
   assert.equal(client.element("execution-panel").open, true);
-  assert.deepEqual(values(), ["Order", "1001", "Eligibility", "ELIGIBLE", "Workflow status", "COMPLETED",
-    "Decision", "APPROVE", "Continuation", "SUCCEEDED", "Refund applied", "CAD 129.99"]);
+  assert.equal(view().title, "CAD 129.99 refunded");
+  assert.deepEqual(view().steps, ["Eligible for refund", "You approved the proposal", "Refund applied and ticket resolved"]);
+  assert.equal(view().status, "Completed");
   assert.equal(detailReads, 3);
 });
 
@@ -1386,15 +1419,11 @@ test("an open refund dialog shows a live invalidation with its saved reason and 
   await until(() => stream);
   stream.push('event: ready\ndata: {"cursor":"v2:0"}\n\n');
   await until(() => historyReads === 2);
-  await client.element("messages").children[0].children[2].listeners.get("click")();
-  const pairs = () => {
-    const children = client.element("execution-fields").children;
-    const fields = new Map();
-    for (let i = 0; i < children.length; i += 2) fields.set(children[i].textContent, children[i + 1].textContent);
-    return fields;
-  };
-  assert.equal(pairs().get("Workflow status"), "QUEUED");
-  assert.ok(!pairs().has("Proposal invalidated"));
+  await detailButtons(client.element("messages"))[0].listeners.get("click")();
+  const view = () => readRefundDialog(client);
+  assert.equal(view().title, "Approved refund queued");
+  assert.equal(view().status, "Queued");
+  assert.ok(!view().text.includes("no longer valid"));
 
   // The approved continuation succeeds, but revalidation finds the order changed.
   // 已批准的后续任务成功，但重新核验发现订单已变化。
@@ -1403,10 +1432,113 @@ test("an open refund dialog shows a live invalidation with its saved reason and 
   stream.push("id: v2:1\nevent: resolution.invalidated\ndata: " + JSON.stringify({
     seq: "1", type: "resolution.invalidated", conversation_id: "chat-a", payload: { execution_id: "ex-1" },
   }) + "\n\n");
-  await until(() => pairs().get("Workflow status") === "INVALIDATED");
-  assert.equal(pairs().get("Proposal invalidated"),
-    "The order changed after the proposal was prepared, so it was not applied.");
-  assert.equal(pairs().get("Verified at"), new Date("2026-11-23T10:00:00Z").toLocaleString());
-  assert.equal(pairs().get("Continuation"), "SUCCEEDED");
-  assert.ok(!pairs().has("Refund applied"));
+  await until(() => view().status === "No longer valid");
+  assert.equal(view().title, "Refund not applied");
+  assert.equal(view().steps[2], "Order rechecked — proposal no longer valid "
+    + "The order changed after the proposal was prepared, so it was not applied. Checked "
+    + new Date("2026-11-23T10:00:00Z").toLocaleString());
+});
+
+test("a queued approved refund has its own headline, and only a running one reads as in progress", async () => {
+  const base = { outcome: "ELIGIBLE", order_id: "1001", reason_codes: [], result: null,
+    decision: { decision: "APPROVE" }, invalidation_reason: null, revalidated_at: null };
+  const queued = await executionDetailClient({ ...base, status: "QUEUED", resume_job_status: "QUEUED" }).open();
+  assert.equal(queued.title, "Approved refund queued");
+  assert.equal(queued.status, "Queued");
+  assert.deepEqual(queued.steps.slice(1), ["You approved the proposal", "Waiting to recheck the order"]);
+  assert.ok(!queued.text.includes("Applying"));
+
+  const running = await executionDetailClient({ ...base, status: "RUNNING", resume_job_status: "RUNNING" }).open();
+  assert.equal(running.title, "Applying the approved refund");
+  assert.equal(running.status, "In progress");
+  assert.equal(running.steps.at(-1), "Rechecking the order");
+});
+
+test("refund details open from the proposal card or the matching reply, never from the request bubble", async () => {
+  const opened = [];
+  const client = createClient(async url => {
+    opened.push(url);
+    return response({ order_id: "1", outcome: "INELIGIBLE", reason_codes: [], status: "COMPLETED", result: null });
+  });
+  const proposal = { id: "p1", status: "COMPLETED", ticket_id: "391", order_id: "1001", refund_amount_minor: "12999",
+    currency: "CAD", delivered_at: "2026-11-19T00:00:00Z", policy_version: "DEMO", proposed_ticket_status: "RESOLVED",
+    customer_reply: "Done", expires_at: "2026-11-20T00:00:00Z" };
+  client.run(`showMessages(${JSON.stringify([
+    { id: "m1", role: "user", content: "Refund 391", execution_id: "ex-card", proposal },
+    { id: "m2", role: "assistant", content: "Applied.", reply_to_message_id: "m1" },
+    { id: "m3", role: "user", content: "Refund 392", execution_id: "ex-reply" },
+    { id: "m4", role: "assistant", content: "Not eligible.", reply_to_message_id: "m3" },
+    { id: "m5", role: "user", content: "Refund 393", execution_id: "ex-pending" },
+  ])})`);
+  const rows = client.element("messages").children;
+  // No request bubble carries the entry any more.
+  // 请求气泡上不再显示该入口。
+  for (const row of rows.filter(row => row.className === "message user")) assert.equal(detailButtons(row).length, 0);
+
+  const buttons = detailButtons(client.element("messages"));
+  assert.deepEqual(buttons.map(button => button.className), [
+    "refund-details-button proposal-details", "refund-details-button reply-details", "refund-details-button reply-details",
+  ]);
+  // The card entry sits inside the card; the second sits inside the AgentHub reply; the last waits below the request.
+  // 第一个入口位于方案卡片内，第二个位于 AgentHub 回复内，最后一个在回复尚未出现时显示在请求下方。
+  assert.equal(rows[1].className, "proposal-card");
+  assert.equal(rows[1].children.at(-1), buttons[0]);
+  assert.ok(!detailButtons(rows[2]).length);
+  assert.equal(rows[4].className, "message assistant");
+  assert.equal(rows[4].children.at(-1), buttons[1]);
+  assert.equal(rows.at(-1).className, "refund-details-entry");
+  for (const button of buttons) assert.equal(button.attributes.get("aria-label"), "View refund details");
+
+  const dialog = client.element("execution-panel");
+  dialog.showModal = () => { dialog.open = true; };
+  dialog.close = () => { dialog.open = false; };
+  for (const button of buttons) {
+    dialog.close();
+    await button.listeners.get("click")();
+  }
+  assert.deepEqual(opened, ["/executions/ex-card", "/executions/ex-reply", "/executions/ex-pending"]);
+});
+
+test("refund details follow reply_to_message_id when replies arrive after a later request", async () => {
+  const opened = [];
+  const client = createClient(async url => {
+    opened.push(url);
+    return response({ order_id: "1", outcome: "INELIGIBLE", reason_codes: [], status: "COMPLETED", result: null });
+  });
+  // The refund check was sent before the earlier ordinary message got its reply, so both
+  // requests precede both replies, and the ordinary reply comes first.
+  // 退款检查在前一条普通消息收到回复之前发出，因此两条请求都排在两条回复之前，且普通回复先出现。
+  const rows = [
+    { id: "m1", role: "user", content: "Hello" },
+    { id: "m2", role: "user", content: "Check ticket 392", execution_id: "ex-392" },
+    { id: "m3", role: "assistant", content: "Hi there.", reply_to_message_id: "m1" },
+    { id: "m4", role: "assistant", content: "Not eligible.", reply_to_message_id: "m2" },
+  ];
+  const render = history => {
+    client.run(`showMessages(${JSON.stringify(history)})`);
+    return client.element("messages").children;
+  };
+
+  let messages = render(rows);
+  const ordinary = messages.find(row => row.children[1]?.textContent === "Hi there.");
+  const refund = messages.find(row => row.children[1]?.textContent === "Not eligible.");
+  assert.equal(detailButtons(ordinary).length, 0);
+  assert.equal(detailButtons(refund).length, 1);
+  assert.equal(detailButtons(client.element("messages")).length, 1);
+  assert.ok(!messages.some(row => row.className === "refund-details-entry"));
+
+  // Before the refund reply is saved, the entry stays under its source request, not the ordinary reply.
+  // 退款回复保存之前，入口留在来源请求下方，而不是挂到普通回复上。
+  messages = render(rows.slice(0, 3));
+  const buttons = detailButtons(client.element("messages"));
+  assert.equal(buttons.length, 1);
+  const source = messages.findIndex(row => row.children[1]?.textContent === "Check ticket 392");
+  assert.equal(messages[source + 1].className, "refund-details-entry");
+  assert.equal(detailButtons(messages.find(row => row.children[1]?.textContent === "Hi there.")).length, 0);
+
+  const dialog = client.element("execution-panel");
+  dialog.showModal = () => { dialog.open = true; };
+  dialog.close = () => { dialog.open = false; };
+  await buttons[0].listeners.get("click")();
+  assert.deepEqual(opened, ["/executions/ex-392"]);
 });

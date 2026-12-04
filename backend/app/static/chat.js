@@ -501,7 +501,7 @@ async function watchResolution(proposal) {
 /** Render the saved refund proposal using plain text and its persistent identity.
  * 使用纯文本和持久化标识渲染已保存的退款方案。
  */
-function renderProposal(proposal) {
+function renderProposal(proposal, executionId) {
   const card = document.createElement("article");
   card.className = "proposal-card";
   card.setAttribute("data-proposal-id", proposal.id);
@@ -568,7 +568,23 @@ function renderProposal(proposal) {
     actions.append(...buttons);
     card.append(expiry, actions);
   }
+  // Appended last so keyboard order follows the decision controls; CSS places it in the header.
+  // 最后追加，使键盘顺序位于审批按钮之后；CSS 将其显示在卡片标题行。
+  if (executionId) card.append(refundDetailsButton(executionId, "Details", "proposal-details"));
   return card;
+}
+
+/** Create the entry that opens the saved refund details for one execution.
+ * 创建打开某次执行已保存退款详情的入口按钮。
+ */
+function refundDetailsButton(executionId, label, placement) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "refund-details-button " + placement;
+  button.textContent = label;
+  button.setAttribute("aria-label", "View refund details");
+  button.addEventListener("click", () => openExecutionDetail(executionId));
+  return button;
 }
 
 function formatRefund(minor, currency) {
@@ -613,6 +629,173 @@ function openExecutionDetail(id) {
   return refreshExecutionDetail();
 }
 
+// Plain-English text for the saved eligibility reason codes; unknown codes are shown as saved.
+// 已保存的资格判断原因代码对应的英文说明；未知代码按原样显示。
+const ELIGIBILITY_REASONS = {
+  ALREADY_REFUNDED: "A simulated refund has already been applied.",
+  NOT_PAID: "The order has not been paid.",
+  NOT_DELIVERED: "The order has not been delivered.",
+  UNSUPPORTED_CURRENCY: "The demo policy only supports CAD.",
+  WINDOW_EXPIRED: "The 30-day refund window has expired.",
+  MISSING_PAYMENT_STATUS: "The payment status is missing.",
+  MISSING_FULFILLMENT_STATUS: "The delivery status is missing.",
+  MISSING_CURRENCY: "The currency is missing.",
+  INVALID_CURRENCY: "The currency code is invalid.",
+  INVALID_PAID_AMOUNT: "A valid paid amount is required.",
+  MISSING_DELIVERED_AT: "The delivery date is missing.",
+  INVALID_DELIVERED_AT: "The delivery date is in the future.",
+};
+const EXECUTION_STATUS_LABELS = {
+  WAITING_FOR_APPROVAL: "Waiting for approval",
+  QUEUED: "Queued",
+  RUNNING: "In progress",
+  COMPLETED: "Completed",
+  REJECTED: "Rejected",
+  INVALIDATED: "No longer valid",
+  FAILED: "Failed",
+};
+
+function eligibilityReasons(codes) {
+  return (codes || []).map(code => Object.hasOwn(ELIGIBILITY_REASONS, code) ? ELIGIBILITY_REASONS[code] : code).join(" ");
+}
+
+function formatTime(value) {
+  return value ? new Date(value).toLocaleString() : "";
+}
+
+/** Turn a saved execution into a headline and the ordered steps that led to it.
+ * 将已保存的执行记录整理为一句结论，以及得出该结论的有序步骤。
+ */
+function describeExecution(detail) {
+  const steps = [];
+  const step = (text, state, note = "") => steps.push({ text, state, note });
+  const order = "Order #" + detail.order_id;
+  const notApplied = order + " · No refund applied";
+  // Only a saved result proves a refund, and its amount comes from that result, not the proposal.
+  // 只有已保存的 result 才能证明已退款，金额取自 result 而非方案。
+  const applied = detail.result
+    ? formatRefund(detail.result.refund_amount_minor, detail.result.currency) : null;
+
+  if (detail.outcome !== "ELIGIBLE") {
+    const reasons = eligibilityReasons(detail.reason_codes);
+    const [title, text, tone] = {
+      INELIGIBLE: ["Not eligible for a refund", "Not eligible for refund", "stopped"],
+      NEEDS_INFORMATION: ["More information needed", "More information needed", "waiting"],
+      NOT_FOUND: ["Order not found", "Order not found", "stopped"],
+    }[detail.outcome] || ["No refund applied", "Eligibility not confirmed", "stopped"];
+    step(text, tone, reasons);
+    return { title, subtitle: notApplied, tone, steps };
+  }
+  step("Eligible for refund", "completed",
+    detail.policy_version ? "Checked against refund policy " + detail.policy_version : "");
+
+  const decision = detail.decision?.decision;
+  // Only the INVALIDATED status means invalidation; a stray reason code or verification time does not.
+  // 只有 INVALIDATED 状态才表示方案失效；残留的失效代码或核验时间都不代表失效。
+  const invalidated = detail.status === "INVALIDATED";
+  const invalidNote = () => [invalidationMessage(detail.invalidation_reason),
+    detail.revalidated_at ? "Checked " + formatTime(detail.revalidated_at) : ""].filter(Boolean).join(" ");
+
+  if (decision === "REJECT") {
+    step("You rejected the proposal", "stopped");
+    return { title: "Refund rejected", subtitle: notApplied, tone: "stopped", steps };
+  }
+  if (decision !== "APPROVE") {
+    if (invalidated) {
+      step("Proposal no longer valid", "stopped", invalidNote());
+      return { title: "Refund not applied", subtitle: notApplied, tone: "stopped", steps };
+    }
+    if (detail.status === "WAITING_FOR_APPROVAL") {
+      step("Waiting for your approval", "waiting", detail.expires_at ? "Approve by " + formatTime(detail.expires_at) : "");
+      return { title: "Waiting for your approval", subtitle: notApplied, tone: "waiting", steps };
+    }
+    if (!applied) return { title: "No refund applied", subtitle: order, tone: "stopped", steps };
+  } else {
+    step("You approved the proposal", "completed");
+  }
+
+  // An approved proposal can still be invalidated when the order is rechecked, even after the job succeeds.
+  // 已批准的方案在重新核验订单时仍可能失效，即使后续任务已成功。
+  if (invalidated) {
+    step("Order rechecked — proposal no longer valid", "stopped", invalidNote());
+    return { title: "Refund not applied", subtitle: notApplied, tone: "stopped", steps };
+  }
+  const job = detail.resume_job_status;
+  if (detail.revalidated_at) step("Order rechecked before refund", "completed", formatTime(detail.revalidated_at));
+  else if (!applied) {
+    if (job === "QUEUED" || detail.status === "QUEUED") step("Waiting to recheck the order", "waiting");
+    else if (job === "RUNNING" || detail.status === "RUNNING") step("Rechecking the order", "running");
+  }
+  if (applied) {
+    step("Refund applied and ticket resolved", "completed", formatTime(detail.result.applied_at));
+    return { title: applied + " refunded", subtitle: "Simulated refund for order #" + detail.order_id,
+      tone: "completed", steps };
+  }
+  if (detail.status === "FAILED" || job === "FAILED") {
+    step("Stopped before the refund was applied", "stopped");
+    return { title: "Refund stopped", subtitle: notApplied, tone: "stopped", steps };
+  }
+  // A queued continuation has not been claimed by a worker yet, so it must not read as in progress.
+  // Check QUEUED first, in the same order as the recheck step above.
+  // 排队中的后续任务尚未被 worker 领取，不能显示为进行中；与上方复核步骤一样先判断 QUEUED。
+  if (detail.status === "QUEUED" || job === "QUEUED") {
+    return { title: "Approved refund queued", subtitle: order, tone: "waiting", steps };
+  }
+  if (detail.status === "RUNNING" || job === "RUNNING") {
+    if (detail.revalidated_at) step("Applying the refund", "running");
+    return { title: "Applying the approved refund", subtitle: order, tone: "running", steps };
+  }
+  return { title: "No refund applied", subtitle: order, tone: "stopped", steps };
+}
+
+/** Render the summary, steps and facts of one execution using text nodes only.
+ * 仅使用文本节点渲染一次执行的结论、步骤和关键信息。
+ */
+function renderExecutionDetail(detail) {
+  const view = describeExecution(detail);
+  const marks = { completed: "✓", running: "◌", waiting: "○", stopped: "!" };
+  const make = (tag, className, text) => {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text) node.textContent = text;
+    return node;
+  };
+
+  const summary = make("div", "refund-summary refund-" + view.tone);
+  const icon = make("span", "refund-summary-icon", marks[view.tone]);
+  icon.setAttribute("aria-hidden", "true");
+  const copy = make("div");
+  copy.append(make("p", "refund-summary-title", view.title), make("p", "refund-summary-subtitle", view.subtitle));
+  summary.append(icon, copy);
+
+  const steps = make("ol", "refund-steps");
+  steps.setAttribute("aria-label", "Refund steps");
+  for (const item of view.steps) {
+    const row = make("li", "refund-step refund-" + item.state);
+    const mark = make("span", "refund-step-mark", marks[item.state]);
+    mark.setAttribute("aria-hidden", "true");
+    const text = make("div");
+    text.append(make("span", "refund-step-text", item.text));
+    if (item.note) text.append(make("span", "refund-step-note", item.note));
+    row.append(mark, text);
+    steps.append(row);
+  }
+
+  const facts = make("dl", "refund-facts");
+  // A closed request without a refund is not shown as "Completed", which would read as paid.
+  // 未退款而结束的请求不显示为 "Completed"，以免被误读为已退款。
+  const status = detail.status === "COMPLETED" && !detail.result ? "Closed"
+    : EXECUTION_STATUS_LABELS[detail.status] || detail.status;
+  const badge = make("span", "refund-badge refund-" + view.tone, status);
+  for (const [name, value] of [["Order", "#" + detail.order_id], ["Status", badge]]) {
+    const description = make("dd");
+    if (typeof value === "string") description.textContent = value;
+    else description.append(value);
+    facts.append(make("dt", "", name), description);
+  }
+  return [summary, steps, facts];
+}
+
 /** Refresh the selected execution without clearing the visible fields while it loads.
  * 刷新当前查看的执行记录，加载期间保留已显示的详情。
  */
@@ -625,36 +808,7 @@ async function refreshExecutionDetail() {
     // Only the latest request ID may update the open dialog, so late responses cannot restore stale details.
     // 只接受编号仍为最新且弹窗仍打开的响应，防止迟到的旧详情覆盖最新状态。
     if (request !== detailRequest || !panel.open) return;
-    const entries = [
-      ["Order", detail.order_id],
-      ["Eligibility", detail.outcome],
-      // These are the original eligibility codes, not the reason a proposal was later invalidated.
-      // 这些是最初的资格判断代码，并非方案之后失效的原因。
-      ["Eligibility reasons", detail.reason_codes.join(", ")],
-      ["Workflow status", detail.status],
-      // Only the INVALIDATED status means invalidation; a verification time alone does not.
-      // 只有 INVALIDATED 状态才表示方案失效；仅有核验时间并不代表失效。
-      ["Proposal invalidated", detail.status === "INVALIDATED" ? invalidationMessage(detail.invalidation_reason) : null],
-      ["Verified at", detail.revalidated_at ? new Date(detail.revalidated_at).toLocaleString() : null],
-      ["Decision", detail.decision?.decision],
-      ["Continuation", detail.resume_job_status],
-    ];
-    // An approved proposal can be invalidated even after its continuation succeeds, so only a
-    // saved result proves a refund. The amount comes from that result, not from the proposal.
-    // 已批准的方案即使后续任务成功也可能失效，因此只有已保存的 result 才能证明已退款；
-    // 金额取自 result，而不是方案中的金额。
-    if (detail.result) entries.push(["Refund applied",
-      formatRefund(detail.result.refund_amount_minor, detail.result.currency)]);
-    const fields = [];
-    for (const [name, value] of entries) {
-      if (!value) continue;
-      const term = document.createElement("dt");
-      const description = document.createElement("dd");
-      term.textContent = name;
-      description.textContent = value;
-      fields.push(term, description);
-    }
-    $("execution-fields").replaceChildren(...fields);
+    $("execution-fields").replaceChildren(...renderExecutionDetail(detail));
     $("execution-status").textContent = "";
   } catch (error) {
     if (request === detailRequest && panel.open) $("execution-status").textContent = error.message;
@@ -670,6 +824,19 @@ function showMessages(rows, waiting = false) {
   const previousScroll = pane.scrollTop;
   $("chat").classList.toggle("has-messages", rows.length > 0 || waiting);
   $("messages").replaceChildren();
+  // Requests without a proposal card show their details entry under their own AgentHub reply,
+  // matched by reply_to_message_id because replies can arrive out of order. Until that reply is
+  // saved, the entry stays below the request's activity.
+  // 没有方案卡片的请求在其对应的 AgentHub 回复下显示详情入口；回复可能乱序到达，因此按
+  // reply_to_message_id 匹配来源请求。回复尚未保存时，入口显示在该请求的进度下方。
+  const replied = new Set(rows.filter(row => row.role === "assistant" && row.reply_to_message_id)
+    .map(row => row.reply_to_message_id));
+  const detailBySource = new Map();
+  for (const row of rows) {
+    if (row.role === "user" && row.id != null && row.execution_id && !row.proposal) {
+      detailBySource.set(row.id, row.execution_id);
+    }
+  }
   for (const row of rows) {
     const article = document.createElement("article");
     article.className = "message " + row.role;
@@ -680,19 +847,21 @@ function showMessages(rows, waiting = false) {
     // 始终通过 textContent 写入用户与模型内容，避免执行文本中的 HTML。
     text.textContent = row.content;
     article.append(label, text);
-    if (row.execution_id) {
-      const button = document.createElement("button");
-      button.type = "button";
-      button.textContent = "View refund details";
-      button.addEventListener("click", () => openExecutionDetail(row.execution_id));
-      article.append(button);
+    if (row.role === "assistant" && detailBySource.has(row.reply_to_message_id)) {
+      article.append(refundDetailsButton(detailBySource.get(row.reply_to_message_id), "Refund details", "reply-details"));
     }
     $("messages").append(article);
     if (row.activity) $("messages").append(renderActivity(row.activity, row.proposal));
+    if (row.role === "user" && row.execution_id && !row.proposal && !(row.id != null && replied.has(row.id))) {
+      const entry = document.createElement("div");
+      entry.className = "refund-details-entry";
+      entry.append(refundDetailsButton(row.execution_id, "Refund details", "reply-details"));
+      $("messages").append(entry);
+    }
     // Rebuild cards from the same history snapshot as their originating messages.
     // 方案卡片和来源消息使用同一份历史快照进行重建。
     if (row.proposal) {
-      $("messages").append(renderProposal(row.proposal));
+      $("messages").append(renderProposal(row.proposal, row.execution_id));
       if (row.proposal.status === "QUEUED" || row.proposal.status === "RUNNING") watchResolution(row.proposal);
     }
   }

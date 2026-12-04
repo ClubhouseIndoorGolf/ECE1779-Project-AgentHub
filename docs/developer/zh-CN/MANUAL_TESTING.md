@@ -188,7 +188,7 @@ docker compose up -d --wait
 
 ## 在浏览器中测试退款流程
 
-使用全新的本地演示数据库，设置 `REPLY_MODE=fixed`。启动 Compose 后，按[账号管理说明](../../../README.md#individual-accounts)创建有效的 `alice` 和 `bob`，再运行 `docker compose run --rm admin seed-demo-tickets alice bob`。重复运行初始化命令会保留已关闭的工单和已有退款。打开 <http://127.0.0.1:8000/>，以 Alice 登录。
+使用全新的本地演示数据库，设置 `REPLY_MODE=fixed`。启动 Compose 后，按[账号管理说明](../../DEVELOPER_GUIDE.md#individual-accounts)创建有效的 `alice` 和 `bob`，再运行 `docker compose run --rm admin seed-demo-tickets alice bob`。重复运行初始化命令会保留已关闭的工单和已有退款。打开 <http://127.0.0.1:8000/>，以 Alice 登录。
 
 | 编号 | 操作 | 预期结果 |
 | --- | --- | --- |

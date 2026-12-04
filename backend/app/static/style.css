@@ -155,8 +155,16 @@ svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width:
 .message.assistant { padding: 0 4px; }
 /* Keep the proposal in the message flow and allow long drafts and amounts to wrap.
    方案卡片与消息一起滚动，允许较长的草稿和金额自然换行。 */
-.proposal-card { margin: -12px 0 32px; padding: 16px 18px; border: 1px solid var(--border); border-radius: 14px; background: var(--input); line-height: 1.55; overflow-wrap: anywhere; }
-.proposal-card h3 { margin: 0 0 4px; font-size: 15px; }
+.proposal-card { position: relative; margin: -12px 0 32px; padding: 16px 18px; border: 1px solid var(--border); border-radius: 14px; background: var(--input); line-height: 1.55; overflow-wrap: anywhere; }
+.proposal-card h3 { margin: 0 0 4px; padding-right: 96px; font-size: 15px; }
+/* Refund details entries are quiet text buttons, secondary to Approve and Reject.
+   退款详情入口为低调的文字按钮，视觉上次于批准与拒绝操作。 */
+.refund-details-button { display: inline-flex; align-items: center; gap: 4px; border: 1px solid var(--border); border-radius: 7px; background: transparent; color: var(--secondary); padding: 4px 10px; font: inherit; font-size: 12px; line-height: 1.4; }
+.refund-details-button::after { content: "›"; font-size: 14px; line-height: 1; }
+.refund-details-button:hover { background: var(--hover); color: var(--text); }
+.proposal-details { position: absolute; top: 14px; right: 16px; }
+.reply-details { margin-top: 10px; }
+.refund-details-entry { margin: -8px 0 28px; padding: 0 4px; }
 .proposal-state { color: var(--secondary); font-size: 13px; font-weight: 600; }
 .proposal-card dl { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 4px 14px; margin: 14px 0; font-size: 13px; }
 .proposal-card dt, .proposal-expiry { color: var(--muted); }
@@ -209,6 +217,32 @@ svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width:
 .primary-button { display: flex; align-items: center; justify-content: center; gap: 7px; width: 100%; border: 0; border-radius: 8px; background: var(--button); color: var(--button-text); padding: 12px; margin-top: 24px; font-size: 12px; font-weight: 500; }
 .primary-button svg { width: 13px; height: 13px; }
 .primary-button:disabled { opacity: .5; }
+/* Refund details lead with the outcome; colour marks state and is always paired with text.
+   退款详情先展示结论；颜色仅辅助表示状态，始终配有文字说明。 */
+.refund-dialog { padding: 24px 26px; text-align: left; overflow-wrap: anywhere; }
+.refund-dialog h2 { font-size: 12px; font-weight: 500; letter-spacing: 0; text-align: left; color: var(--muted); margin: 0 0 16px; }
+.refund-dialog #execution-status:empty { display: none; }
+.refund-dialog #execution-status { font-size: 13px; color: var(--muted); margin: 0 0 12px; }
+.refund-summary { display: flex; align-items: center; gap: 12px; margin-bottom: 18px; }
+.refund-summary-icon { flex: 0 0 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; font-size: 17px; font-weight: 600; background: var(--tone-bg); color: var(--tone); }
+.refund-summary-title { margin: 0; font-size: 20px; font-weight: 600; letter-spacing: -.4px; line-height: 1.3; }
+.refund-summary-subtitle { margin: 2px 0 0; font-size: 12px; color: var(--muted); }
+.refund-steps { list-style: none; margin: 0 0 18px; padding: 0; font-size: 13px; line-height: 1.5; }
+.refund-step { display: flex; gap: 10px; padding: 5px 0; }
+.refund-step-mark { flex: 0 0 18px; height: 18px; margin-top: 1px; border-radius: 50%; display: grid; place-items: center; font-size: 11px; font-weight: 600; background: var(--tone-bg); color: var(--tone); }
+.refund-step-text { display: block; }
+.refund-step-note { display: block; font-size: 12px; color: var(--muted); }
+.refund-facts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 14px; margin: 0; padding-top: 14px; border-top: 1px solid var(--border); font-size: 13px; }
+.refund-facts dt { color: var(--muted); }
+.refund-facts dd { margin: 0; text-align: right; }
+.refund-badge { display: inline-block; padding: 1px 8px; border-radius: 6px; font-size: 12px; font-weight: 500; background: var(--tone-bg); color: var(--tone); }
+.refund-completed { --tone: #1f7a4d; --tone-bg: #e5f4ec; }
+.refund-running, .refund-waiting { --tone: #64646c; --tone-bg: #efeff1; }
+.refund-stopped { --tone: #b4232a; --tone-bg: #fbeaea; }
+:root[data-theme=dark] .refund-completed { --tone: #6fd19c; --tone-bg: #1d3328; }
+:root[data-theme=dark] .refund-running, :root[data-theme=dark] .refund-waiting { --tone: #acacb2; --tone-bg: #303034; }
+:root[data-theme=dark] .refund-stopped { --tone: #f08a8f; --tone-bg: #3a2224; }
+.refund-dialog .primary-button { margin-top: 20px; }
 .login-footnote { font-size: 10px; color: var(--muted); text-align: center; margin: 22px 0 0; }
 /* Respect reduced-motion preferences for loading and navigation transitions.
    尊重减少动态效果的系统偏好，关闭等待动画与导航过渡效果。 */

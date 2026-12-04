@@ -68,7 +68,7 @@ To exercise replication, start `docker compose up -d --scale worker=2 --wait` an
 
 ## Read-only refund check
 
-Run the stack with `REPLY_MODE=fixed`. Create two active development accounts, for example `alice` and `bob`, using [the account commands](../README.md#individual-accounts). After migrations complete, seed the four demo orders.
+Run the stack with `REPLY_MODE=fixed`. Create two active development accounts, for example `alice` and `bob`, using [the account commands](DEVELOPER_GUIDE.md#individual-accounts). After migrations complete, seed the four demo orders.
 
 ```bash
 docker compose run --rm admin seed-demo-orders alice bob

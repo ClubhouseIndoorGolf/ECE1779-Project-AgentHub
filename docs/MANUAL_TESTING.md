@@ -2,7 +2,7 @@
 
 Use Swagger UI or Postman for the authenticated chat and worker checks (MT01–MT15). Use the browser workspace for the fixed-mode refund workflow (MT16–MT19) and an SSE client for cross-replica replay (MT20).
 
-For setup details, see the [team guide](../README.md). The [Chinese companion](developer/zh-CN/MANUAL_TESTING.md) uses the same case IDs and result fields.
+For setup details, see the [team guide](DEVELOPER_GUIDE.md). The [Chinese companion](developer/zh-CN/MANUAL_TESTING.md) uses the same case IDs and result fields.
 
 ## Prepare the test environment
 
@@ -188,7 +188,7 @@ Authenticate as A again and query `C1` and `J1`. Expected: the recorded messages
 
 ## Refund workflow in the browser
 
-Use a fresh local demo database with `REPLY_MODE=fixed`. After starting Compose, [create active accounts](../README.md#individual-accounts) `alice` and `bob`, then run `docker compose run --rm admin seed-demo-tickets alice bob`. Re-running the seed command preserves resolved tickets and existing refunds. Open the workspace at <http://127.0.0.1:8000/> and sign in as Alice.
+Use a fresh local demo database with `REPLY_MODE=fixed`. After starting Compose, [create active accounts](DEVELOPER_GUIDE.md#individual-accounts) `alice` and `bob`, then run `docker compose run --rm admin seed-demo-tickets alice bob`. Re-running the seed command preserves resolved tickets and existing refunds. Open the workspace at <http://127.0.0.1:8000/> and sign in as Alice.
 
 | Case | Action | Expected result |
 | --- | --- | --- |

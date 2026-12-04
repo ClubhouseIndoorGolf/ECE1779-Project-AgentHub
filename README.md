@@ -90,7 +90,7 @@ flowchart TD
 
 ### Application features
 
-Staff can look up a ticket, check eligibility and ask for a refund proposal. The proposal shows the amount and a draft customer reply. Staff can reject it or approve it for execution. The worker records the outcome, and **View refund details** shows the applied amount or the recorded reason a proposal became invalid.
+Staff can look up a ticket, check eligibility and ask for a refund proposal. The proposal shows the amount and a draft customer reply. Staff can reject it or approve it for execution. The worker records the outcome, and **Details** on the proposal card shows the applied amount or the recorded reason a proposal became invalid.
 
 Staff can revisit, rename, pin or delete conversations. Message submissions carry an idempotency key so retrying a request does not create a second copy. Administrators can also record orders for employees through the API (`POST /orders`).
 
@@ -146,7 +146,7 @@ Local Compose stores PostgreSQL data in the named `postgres_data` volume. In Swa
 
 ### Local development and testing
 
-Open <http://127.0.0.1:8000/> and sign in as Alice using the password set during account creation. In fixed mode, send `Prepare a refund for ticket 391`. On fresh demo data the proposal shows CAD 129.99. Open the same conversation in a second window using the same account and click **Approve** there. The first window should show **Completed** without a refresh. Open **View refund details** to check the amount applied. Re-seeding preserves completed refunds, so a subsequent request for ticket 391 reports that it is already resolved.
+Open <http://127.0.0.1:8000/> and sign in as Alice using the password set during account creation. In fixed mode, send `Prepare a refund for ticket 391`. On fresh demo data the proposal shows CAD 129.99. Open the same conversation in a second window using the same account and click **Approve** there. The first window should show **Completed** without a refresh. Click **Details** on the proposal card to check the amount applied. Re-seeding preserves completed refunds, so a subsequent request for ticket 391 reports that it is already resolved.
 
 Run the API/worker smoke check against the running services, the backend suite against its isolated test database, and the offline browser tests with Node.js:
 
