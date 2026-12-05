@@ -4,6 +4,7 @@
 import base64
 import hashlib
 import os
+import re
 import secrets
 
 from fastapi import Depends, HTTPException, Request
@@ -15,6 +16,18 @@ from app.models import AuthSession, User
 
 SESSION_COOKIE = "agenthub_session"
 SESSION_SECONDS = 24 * 60 * 60
+
+
+def validate_account_credentials(username: str, password: str) -> str:
+    """Normalize and validate credentials shared by the CLI and demo registration.
+    规范化并验证命令行和演示注册共用的凭据。
+    """
+    username = username.strip().lower()
+    if not re.fullmatch(r"[a-z0-9][a-z0-9_.-]{0,63}", username):
+        raise ValueError("Username must use 1-64 ASCII letters, numbers, dots, hyphens or underscores")
+    if not password or not password.isascii():
+        raise ValueError("Password must be non-empty and use only ASCII characters")
+    return username
 
 
 class QuietHTTPBasic(HTTPBasic):

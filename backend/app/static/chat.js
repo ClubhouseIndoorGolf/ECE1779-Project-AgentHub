@@ -588,8 +588,9 @@ function refundDetailsButton(executionId, label, placement) {
 }
 
 function formatRefund(minor, currency) {
-  const digits = minor.padStart(3, "0");
-  return currency + " " + digits.slice(0, -2) + "." + digits.slice(-2);
+  const negative = minor.startsWith("-");
+  const digits = (negative ? minor.slice(1) : minor).padStart(3, "0");
+  return currency + " " + (negative ? "-" : "") + digits.slice(0, -2) + "." + digits.slice(-2);
 }
 
 // Plain-English explanations for saved proposal invalidation codes.
@@ -1256,6 +1257,7 @@ async function openConversation(row) {
  */
 function openLogin() {
   closeExecutionDetail();
+  if (demoPanel.open) demoPanel.close();
   notice("", "login-error");
   if (!$("login-panel").open) $("login-panel").showModal();
 }
@@ -1294,12 +1296,14 @@ function activateAccount(account) {
   // 每次登录创建新的标识对象，防止旧请求覆盖新会话界面。
   authorization = { id: account.id };
   if (accountId !== null && account.id !== accountId) clearAccountWorkspace();
+  if (account.id !== accountId) clearDemoOrders();
   accountId = account.id;
   $("password").value = "";
   $("account-name").textContent = account.display_name || account.username;
   $("account-action").textContent = "Sign out";
   $("sign-out").setAttribute("aria-label", "Sign out");
   $("avatar").textContent = (account.display_name || account.username).slice(0, 2).toUpperCase();
+  if (demoPanel.open) showDemoSection(demoSection);
 }
 
 async function restoreSession() {
@@ -1347,6 +1351,216 @@ $("sign-out").addEventListener("click", async () => {
   $("sign-out").setAttribute("aria-label", "Sign in");
   $("avatar").textContent = "A";
   clearAccountWorkspace();
+  clearDemoOrders();
+});
+
+const demoPanel = $("demo-panel");
+const demoSections = ["account", "generate", "orders"];
+let demoSection = "account";
+let demoRead = 0;
+let demoBefore = null;
+let demoSubmission = null;
+let demoReceipt = null;
+
+function clearDemoOrders() {
+  demoRead++;
+  demoBefore = null;
+  demoSubmission = null;
+  demoReceipt = null;
+  $("demo-order-list").replaceChildren();
+  $("demo-created-ids").value = "";
+  $("demo-receipt").hidden = true;
+  $("demo-next-orders").hidden = true;
+}
+
+function showDemoSection(section) {
+  demoSection = section;
+  demoRead++;
+  for (const name of demoSections) {
+    $("demo-show-" + name).setAttribute("aria-pressed", String(section === name));
+    $("demo-" + name).hidden = section !== name || (name !== "account" && !authorization);
+  }
+  $("demo-sign-in-panel").hidden = section === "account" || Boolean(authorization);
+  $("demo-order-owner").textContent = authorization ? "Creating orders for " + $("account-name").textContent + "." : "";
+  notice("", "demo-error");
+  notice("", "demo-status");
+  if (section === "orders" && authorization) return loadDemoOrders();
+  if (section === "generate" && demoReceipt) showDemoReceipt();
+}
+
+function showDemoReceipt() {
+  $("demo-created-ids").value = demoReceipt.order_ids.join(", ");
+  $("demo-receipt").hidden = false;
+  const count = demoReceipt.order_ids.length;
+  notice(`Created ${count} simulated ${count === 1 ? "order" : "orders"}.`, "demo-status");
+}
+
+function putDemoPrompt(text) {
+  if (busy || $("message").value.trim()) {
+    notice("Finish your current message before trying this order in chat.", "demo-error");
+    return;
+  }
+  demoPanel.close();
+  newChat();
+  $("message").value = text;
+  resizeComposer();
+  $("message").focus();
+}
+
+function demoOrderRow(order) {
+  const row = document.createElement("li");
+  const summary = document.createElement("div");
+  const title = document.createElement("strong");
+  title.textContent = "Order " + order.order_id;
+  const facts = document.createElement("span");
+  const payment = { PAID: "Paid", UNPAID: "Unpaid" }[order.payment_status] || "Payment unknown";
+  const delivery = { DELIVERED: "Delivered", NOT_DELIVERED: "Not delivered" }[order.fulfillment_status] || "Delivery unknown";
+  const details = [payment, delivery];
+  if (order.delivered_at) details[1] += " " + order.delivered_at.slice(0, 10);
+  if (order.paid_total_minor !== null && order.currency) details.push(formatRefund(order.paid_total_minor, order.currency));
+  if (order.refunded) details.push("Refunded");
+  facts.textContent = details.join(" · ");
+  const check = document.createElement("button");
+  check.type = "button";
+  check.className = "demo-secondary";
+  check.textContent = "Check refund";
+  check.setAttribute("aria-label", "Check refund for order " + order.order_id);
+  check.addEventListener("click", () => putDemoPrompt(`Can order ${order.order_id} be refunded?`));
+  summary.append(title, facts);
+  row.append(summary, check);
+  if (order.ticket_id && !order.refunded) {
+    const prepare = document.createElement("button");
+    prepare.type = "button";
+    prepare.className = "demo-secondary";
+    prepare.textContent = "Try refund";
+    prepare.setAttribute("aria-label", "Prepare a refund for ticket " + order.ticket_id);
+    prepare.addEventListener("click", () => putDemoPrompt(`Prepare a refund for ticket ${order.ticket_id}`));
+    row.append(prepare);
+  }
+  return row;
+}
+
+async function loadDemoOrders(append = false) {
+  const credentials = authorization;
+  if (!credentials || (append && !demoBefore)) return;
+  const read = ++demoRead;
+  const list = $("demo-order-list");
+  const next = $("demo-next-orders");
+  const path = append ? "/orders?before=" + encodeURIComponent(demoBefore) : "/orders";
+  if (!append) {
+    list.replaceChildren();
+    demoBefore = null;
+    next.hidden = true;
+  }
+  next.disabled = true;
+  notice("Loading orders…", "demo-status");
+  notice("", "demo-error");
+  try {
+    const page = await api(path, undefined, credentials);
+    if (read !== demoRead || credentials !== authorization || !demoPanel.open) return;
+    list.append(...page.orders.map(demoOrderRow));
+    demoBefore = page.next_before;
+    next.hidden = !demoBefore;
+    notice(page.orders.length || append ? "" : "You have no orders yet. Use Create Orders to add some.", "demo-status");
+  } catch (error) {
+    if (read !== demoRead || credentials !== authorization || !demoPanel.open) return;
+    if (error.status === 401) { authExpired(stream); return; }
+    notice("", "demo-status");
+    notice("Orders could not be loaded. Please try again.", "demo-error");
+  } finally {
+    if (read === demoRead) next.disabled = false;
+  }
+}
+
+$("demo-tools").addEventListener("click", () => {
+  closeExecutionDetail();
+  demoPanel.showModal();
+  return showDemoSection(authorization ? "orders" : "account");
+});
+$("demo-close").addEventListener("click", () => demoPanel.close());
+demoPanel.addEventListener("close", () => {
+  if (demoPanel.open) return;
+  demoRead++;
+  $("demo-password").value = "";
+  $("demo-order-list").replaceChildren();
+});
+for (const name of demoSections) {
+  $("demo-show-" + name).addEventListener("click", () => showDemoSection(name));
+}
+$("demo-sign-in").addEventListener("click", openLogin);
+$("demo-next-orders").addEventListener("click", () => loadDemoOrders(true));
+$("demo-try-ticket").addEventListener("click", () => {
+  if (authorization && demoReceipt) putDemoPrompt(`Prepare a refund for ticket ${demoReceipt.ticket_id}`);
+});
+
+$("demo-account").addEventListener("submit", async event => {
+  event.preventDefault();
+  if (authBusy) return;
+  authBusy = true;
+  const attempt = ++authGeneration;
+  const submit = $("demo-register");
+  submit.disabled = true;
+  notice("", "demo-error");
+  try {
+    const account = await api("/auth/register", {
+      username: $("demo-username").value,
+      password: $("demo-password").value,
+    }, null);
+    if (attempt !== authGeneration) return;
+    activateAccount(account);
+    $("demo-username").value = "";
+    if (demoPanel.open) {
+      showDemoSection("generate");
+      notice("Account created. You're signed in.", "demo-status");
+      $("demo-count").focus();
+    }
+    listConversations().catch(() => {});
+  } catch (error) {
+    if (attempt !== authGeneration || !demoPanel.open || demoSection !== "account") return;
+    const message = error.status === 409 ? "That username is unavailable. Choose another or sign in."
+      : error.status === 422 ? "Use 1–64 letters, numbers, dots, hyphens or underscores for your username, starting with a letter or number. Use 8–1024 ASCII characters for your password."
+      : "Account creation could not be confirmed. Please try again or sign in.";
+    notice(message, "demo-error");
+  } finally {
+    authBusy = false;
+    submit.disabled = false;
+    $("demo-password").value = "";
+  }
+});
+
+$("demo-generate").addEventListener("submit", async event => {
+  event.preventDefault();
+  const credentials = authorization;
+  const submit = $("demo-create-orders");
+  if (!credentials || submit.disabled) return;
+  const count = Number($("demo-count").value);
+  if (demoSubmission?.count !== count) demoSubmission = { count, submission_key: crypto.randomUUID() };
+  const submission = demoSubmission;
+  submit.disabled = true;
+  demoReceipt = null;
+  $("demo-receipt").hidden = true;
+  notice("Creating orders…", "demo-status");
+  notice("", "demo-error");
+  try {
+    const receipt = await api("/demo/order-batches", submission, credentials);
+    if (credentials !== authorization) return;
+    demoSubmission = null;
+    demoReceipt = receipt;
+    if (demoPanel.open && demoSection === "generate") showDemoReceipt();
+    if (demoPanel.open && demoSection === "orders") await loadDemoOrders();
+  } catch (error) {
+    if (credentials !== authorization || !demoPanel.open || demoSection !== "generate") return;
+    if (error.status === 401) { authExpired(stream); return; }
+    notice("", "demo-status");
+    if (error.status === 409) {
+      demoSubmission = null;
+      notice("This request conflicts with an earlier batch. View Orders or submit a new batch.", "demo-error");
+    } else {
+      notice("Order creation could not be confirmed. Retry with the same quantity to check the batch.", "demo-error");
+    }
+  } finally {
+    submit.disabled = false;
+  }
 });
 
 // Search filters loaded titles locally; sidebar controls preserve a usable keyboard focus.

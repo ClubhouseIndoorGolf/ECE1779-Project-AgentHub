@@ -79,6 +79,80 @@ test("login sends the password once and subsequent requests use the cookie accou
   assert.equal(client.element("password").value, "");
 });
 
+test("Demo Tools registers an account, retries the same batch, and lists orders in the dialog", async () => {
+  const keys = [];
+  const order = {
+    order_id: "9223372036854775807", payment_status: "PAID", fulfillment_status: "DELIVERED",
+    paid_total_minor: "12999", currency: "CAD", delivered_at: "2026-11-30T00:00:00Z",
+    ticket_id: "100005", refunded: false,
+  };
+  const client = createClient(async (url, options) => {
+    if (url === "/auth/register") {
+      assert.deepEqual(JSON.parse(options.body), { username: "guest", password: "test-password" });
+      return response({ id: "guest-id", username: "guest" });
+    }
+    assert.equal(options.headers["X-AgentHub-Account"], "guest-id");
+    if (url === "/conversations") return response([]);
+    if (url === "/demo/order-batches") {
+      const batch = JSON.parse(options.body);
+      assert.equal(batch.count, 10);
+      keys.push(batch.submission_key);
+      if (keys.length === 1) return { ok: false, status: 503 };
+      return response({ order_ids: [order.order_id], ticket_id: order.ticket_id });
+    }
+    if (url === "/orders") return response({ orders: [order], next_before: order.order_id });
+    if (url === "/orders?before=" + order.order_id) {
+      return response({ orders: [{ ...order, order_id: "42", ticket_id: null }], next_before: null });
+    }
+    throw new Error(url);
+  });
+  const click = id => client.element(id).listeners.get("click")();
+  const submit = id => client.element(id).listeners.get("submit")({ preventDefault() {} });
+  await click("demo-tools");
+  assert.equal(client.element("demo-panel").open, true);
+  assert.equal(client.element("demo-account").hidden, false);
+  client.element("demo-username").value = "guest";
+  client.element("demo-password").value = "test-password";
+  await submit("demo-account");
+  assert.equal(client.element("demo-password").value, "");
+  assert.equal(client.element("demo-generate").hidden, false);
+  client.element("demo-count").value = "10";
+  await submit("demo-generate");
+  assert.match(client.element("demo-error").textContent, /Retry with the same quantity/);
+  await submit("demo-generate");
+  assert.equal(keys[0], keys[1]);
+  assert.equal(client.element("demo-created-ids").value, order.order_id);
+
+  await click("demo-show-orders");
+  assert.equal(client.element("demo-panel").open, true);
+  assert.match(visibleText(client.element("demo-order-list")), /9223372036854775807.*CAD 129\.99/);
+  await click("demo-next-orders");
+  assert.match(visibleText(client.element("demo-order-list")), /Order 42/);
+  assert.equal(client.element("demo-next-orders").hidden, true);
+  client.element("demo-order-list").children[0].children[2].listeners.get("click")();
+  assert.equal(client.element("demo-panel").open, false);
+  assert.equal(client.element("message").value, "Prepare a refund for ticket 100005");
+});
+
+test("a late order list cannot expose a previous account's orders", async () => {
+  let finish;
+  const client = createClient(async (url, options) => {
+    if (url !== "/orders") throw new Error(url);
+    if (options.headers["X-AgentHub-Account"] === "alice-id") {
+      return new Promise(resolve => { finish = resolve; });
+    }
+    return response({ orders: [], next_before: null });
+  });
+  client.run("activateAccount({id:'alice-id',username:'alice'})");
+  const oldRead = client.element("demo-tools").listeners.get("click")();
+  client.run("activateAccount({id:'bob-id',username:'bob'})");
+  await until(() => /no orders/.test(client.element("demo-status").textContent));
+  finish(response({ orders: [{ order_id: "100000" }], next_before: null }));
+  await oldRead;
+  assert.deepEqual(client.element("demo-order-list").children, []);
+  assert.match(client.element("demo-status").textContent, /no orders/);
+});
+
 // Read visible strings from the minimal DOM without interpreting them as HTML.
 // 从最小 DOM 读取可见文本，不将其解释为 HTML。
 function visibleText(element) {

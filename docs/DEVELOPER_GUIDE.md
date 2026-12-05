@@ -172,6 +172,12 @@ A new order returns `201` with `{"order_id":"9011"}`. Retrying the same number, 
 
 The assigned employee can ask `Can order 9011 be refunded?` in fixed mode and read the result through the existing conversation and execution APIs. Order intake permission does not grant access to another employee's refund data.
 
+### Use Demo Tools in the chat workspace
+
+Open **Demo Tools** in the chat header. **Create Account** starts a browser session for the new account. **Create Orders** generates 1, 10, 50, or 100 synthetic orders assigned to the signed-in account. Each batch includes a linked ticket for an eligible refund. Click **Try refund in chat** to fill the composer with a sample request. **View Orders** lists the current account's orders and offers refund prompts from individual rows.
+
+The dialog uses `POST /auth/register`, `POST /demo/order-batches`, and `GET /orders`. The batch endpoint accepts a `count` from 1 to 100 and a UUID `submission_key`. It returns `201` for a new batch, `200` with the original receipt on an identical retry, and `409` when the same account reuses the key with a different count. `GET /orders` sorts by order number in descending order. To read the next page, pass the response's `next_before` as `before`. Apply Alembic revision `0011_demo_order_batches` before serving the new release.
+
 ### Handle invalid input and request conflicts
 
 Conversation titles and message content containing a NUL character (`U+0000`) return `422` with the affected field in the validation detail. For a conflict when posting a message, deciding a proposal, or recording an order, the API returns `409` with an English `detail` and a stable `code`. For example, reusing a submission key with different text returns the following body.

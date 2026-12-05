@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session
 
 from app.auth import router as auth_router
 from app.db import SessionLocal, engine, get_session
+from app.demo_orders import generate_demo_orders
 from app.event_store import (
     EventToAppend,
     append_events,
@@ -36,16 +37,20 @@ from app.events import (
 from app.history import read_execution_detail, read_history, read_history_snapshot
 from app.models import (
     AgentStep,
+    AppliedResolution,
     Conversation,
     ConversationEventHead,
+    DemoOrderBatch,
     Execution,
     Job,
     Message,
     Order,
     ProposalDecision,
     ResolutionProposal,
+    Ticket,
     User,
 )
+from app.refund_eligibility import MAX_ORDER_ID
 from app.resolution_workflow import (
     EXPIRED_REPLY,
     PROPOSAL_VERSION,
@@ -62,11 +67,15 @@ from app.schemas import (
     ConversationCreate,
     ConversationOut,
     ConversationUpdate,
+    DemoOrderBatchCreate,
+    DemoOrderBatchOut,
     ExecutionDetailOut,
     JobOut,
     MessageCreate,
     MessageOut,
     OrderCreate,
+    OrderListItem,
+    OrderListPage,
     OrderReceipt,
     ProposalDecisionIn,
     ProposalDecisionOut,
@@ -176,6 +185,96 @@ def create_order(payload: OrderCreate, response: Response, session: Session = De
             response.status_code = 200
 
     return OrderReceipt(order_id=str(payload.order_id))
+
+
+@app.get(
+    "/orders", response_model=OrderListPage, description="List orders assigned to the signed-in account."
+)
+def list_orders(
+    response: Response,
+    before: int | None = Query(None, gt=0, le=MAX_ORDER_ID),
+    limit: int = Query(20, ge=1, le=100),
+    user: User = Depends(current_user),
+    session: Session = Depends(get_session),
+):
+    ticket_id = (
+        select(Ticket.id)
+        .where(Ticket.order_id == Order.id, Ticket.assigned_user_id == user.id)
+        .order_by(Ticket.id)
+        .limit(1)
+        .scalar_subquery()
+    )
+    refunded = select(AppliedResolution.order_id).where(AppliedResolution.order_id == Order.id).exists()
+    statement = (
+        select(Order, ticket_id, refunded)
+        .where(Order.assigned_user_id == user.id)
+        .order_by(Order.id.desc())
+        .limit(limit + 1)
+    )
+    if before is not None:
+        statement = statement.where(Order.id < before)
+    rows = session.execute(statement).all()
+    response.headers["Cache-Control"] = "no-store"
+    return OrderListPage(
+        orders=[
+            OrderListItem(
+                order_id=str(order.id),
+                payment_status=order.payment_status,
+                fulfillment_status=order.fulfillment_status,
+                paid_total_minor=str(order.paid_total_minor) if order.paid_total_minor is not None else None,
+                currency=order.currency,
+                delivered_at=order.delivered_at,
+                ticket_id=str(linked_ticket) if linked_ticket is not None else None,
+                refunded=has_refund,
+            )
+            for order, linked_ticket, has_refund in rows[:limit]
+        ],
+        next_before=str(rows[limit - 1][0].id) if len(rows) > limit else None,
+    )
+
+
+@app.post(
+    "/demo/order-batches",
+    status_code=201,
+    response_model=DemoOrderBatchOut,
+    responses={200: {"model": DemoOrderBatchOut}, 409: {"model": ConflictOut}},
+    description="Generate simulated orders and one linked ticket for the signed-in account.",
+)
+def create_demo_order_batch(
+    payload: DemoOrderBatchCreate,
+    response: Response,
+    user: User = Depends(current_user),
+    session: Session = Depends(get_session),
+):
+    with session.begin():
+        # Serialize batch retries for this account while allowing foreign key references to it.
+        # 串行处理该账号的批次重试，同时允许其他事务建立指向该账号的外键引用。
+        owner_id = session.scalar(
+            select(User.id)
+            .where(User.id == user.id, User.is_active.is_(True))
+            .with_for_update(key_share=True)
+        )
+        if owner_id is None:
+            raise HTTPException(401, "Sign in required")
+        batch = session.get(DemoOrderBatch, (owner_id, payload.submission_key))
+        if batch is None:
+            order_ids, ticket_id = generate_demo_orders(session, owner_id, payload.count)
+            batch = DemoOrderBatch(
+                user_id=owner_id,
+                submission_key=payload.submission_key,
+                order_ids=order_ids,
+                ticket_id=ticket_id,
+            )
+            session.add(batch)
+        else:
+            if len(batch.order_ids) != payload.count:
+                raise ConflictError(
+                    "IDEMPOTENCY_CONFLICT", "submission_key already used for a different count"
+                )
+            response.status_code = 200
+        return DemoOrderBatchOut(
+            order_ids=[str(order_id) for order_id in batch.order_ids], ticket_id=str(batch.ticket_id)
+        )
 
 
 # Derive ownership from authentication rather than the request body.

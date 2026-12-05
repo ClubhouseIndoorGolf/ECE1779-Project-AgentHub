@@ -7,8 +7,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
   <title>AgentHub</title>
-  <link rel="stylesheet" href="/static/style.css?v=refund-details-2">
-  <script src="/static/chat.js?v=refund-details-3" defer></script>
+  <link rel="stylesheet" href="/static/style.css?v=demo-tools-1">
+  <script src="/static/chat.js?v=demo-tools-1" defer></script>
 </head>
 <body>
   <!-- Reuse inline SVG symbols for controls without external icon fonts or image requests.
@@ -49,7 +49,7 @@
       <!-- Mode is configured server state; job status is pushed over the conversation event stream,
            with polling of the persisted job as the fallback.
            模式标签表示服务端配置；任务状态通过会话事件流推送，并以查询已持久化任务作为后备。 -->
-      <header class="topbar"><div class="thread-heading"><button id="sidebar-toggle" class="icon-button" aria-label="Toggle sidebar" aria-expanded="true"><svg><use href="#i-panel"/></svg></button><svg class="thread-icon"><use href="#i-chat"/></svg><h1 id="chat-title">New chat</h1></div><div class="topbar-actions"><span id="job-status" class="job-status" role="status"></span><span id="mode" class="mode-badge">Connecting</span><button id="theme-toggle" class="icon-button" aria-label="Switch to dark theme" title="Change appearance"><svg><use href="#i-sun"/></svg></button></div></header>
+      <header class="topbar"><div class="thread-heading"><button id="sidebar-toggle" class="icon-button" aria-label="Toggle sidebar" aria-expanded="true"><svg><use href="#i-panel"/></svg></button><svg class="thread-icon"><use href="#i-chat"/></svg><h1 id="chat-title">New chat</h1></div><div class="topbar-actions"><span id="job-status" class="job-status" role="status"></span><span id="mode" class="mode-badge">Connecting</span><button id="demo-tools" class="demo-launch" type="button" aria-haspopup="dialog" aria-controls="demo-panel">Demo Tools</button><button id="theme-toggle" class="icon-button" aria-label="Switch to dark theme" title="Change appearance"><svg><use href="#i-sun"/></svg></button></div></header>
       <div class="chat-body">
         <!-- Empty and populated states share one composer; CSS switches the welcome view.
              空会话与有消息会话共用输入框，由 CSS 根据状态切换欢迎内容与历史区域。 -->
@@ -82,6 +82,46 @@
   <!-- Native dialog provides modal focus handling; credentials are submitted only to the same-origin API.
        原生 dialog 提供模态焦点管理；凭据仅提交给同源 API，脚本不会将其写入本地存储。 -->
   <dialog id="login-panel" class="login-dialog" closedby="closerequest" aria-labelledby="login-title"><button id="close-login" class="icon-button dialog-close" aria-label="Close sign in"><svg><use href="#i-close"/></svg></button><svg class="login-logo"><use href="#i-logo"/></svg><h2 id="login-title">Welcome to AgentHub</h2><p class="login-description">Sign in to save your conversations<br>and pick up where you left off.</p><form id="login-form"><label for="username">Username</label><input id="username" autocomplete="username" required value="developer"><label for="password">Password</label><input id="password" type="password" autocomplete="current-password" required><p id="login-error" class="notice" role="alert" hidden></p><button id="login-submit" class="primary-button" type="submit">Continue <svg><use href="#i-chevron"/></svg></button></form><p class="login-footnote">Your team account. Your own workspace.</p></dialog>
+  <dialog id="demo-panel" class="login-dialog demo-dialog" aria-labelledby="demo-title">
+    <button id="demo-close" class="icon-button dialog-close" type="button" aria-label="Close Demo Tools"><svg><use href="#i-close"/></svg></button>
+    <h2 id="demo-title">Demo Tools</h2>
+    <div class="demo-actions" role="group" aria-label="Demo tools">
+      <button id="demo-show-account" type="button" aria-controls="demo-account" aria-pressed="true">Create Account</button>
+      <button id="demo-show-generate" type="button" aria-controls="demo-generate" aria-pressed="false">Create Orders</button>
+      <button id="demo-show-orders" type="button" aria-controls="demo-orders" aria-pressed="false">View Orders</button>
+    </div>
+    <form id="demo-account">
+      <p class="demo-help">Create a demo account and sign in as that account.</p>
+      <label for="demo-username">Username</label>
+      <input id="demo-username" autocomplete="username" maxlength="64" required>
+      <label for="demo-password">Password</label>
+      <input id="demo-password" type="password" autocomplete="new-password" minlength="8" maxlength="1024" required>
+      <button id="demo-register" class="primary-button" type="submit">Create Account</button>
+    </form>
+    <div id="demo-sign-in-panel" hidden>
+      <p class="demo-help">Sign in to create or view your demo orders.</p>
+      <button id="demo-sign-in" class="primary-button" type="button">Sign In</button>
+    </div>
+    <form id="demo-generate" hidden>
+      <p id="demo-order-owner" class="demo-help"></p>
+      <label for="demo-count">Number of simulated orders</label>
+      <select id="demo-count">
+        <option value="1">1</option><option value="10" selected>10</option><option value="50">50</option><option value="100">100</option>
+      </select>
+      <button id="demo-create-orders" class="primary-button" type="submit">Create Orders</button>
+      <div id="demo-receipt" class="demo-receipt" hidden>
+        <label for="demo-created-ids">Created order numbers</label>
+        <textarea id="demo-created-ids" rows="3" readonly></textarea>
+        <button id="demo-try-ticket" class="demo-secondary" type="button">Try refund in chat</button>
+      </div>
+    </form>
+    <section id="demo-orders" aria-label="Your orders" hidden>
+      <ul id="demo-order-list" class="demo-order-list"></ul>
+      <button id="demo-next-orders" class="demo-secondary" type="button" hidden>Load More</button>
+    </section>
+    <p id="demo-status" class="demo-help" role="status" hidden></p>
+    <p id="demo-error" class="notice" role="alert" hidden></p>
+  </dialog>
   <div id="chat-menu" class="chat-menu" role="menu" aria-label="Chat actions" hidden>
     <button id="chat-rename" role="menuitem" type="button">Rename</button>
     <button id="chat-pin" role="menuitem" type="button">Pin</button>
