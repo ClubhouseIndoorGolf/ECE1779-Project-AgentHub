@@ -622,11 +622,13 @@ def test_english_title_migration_preserves_existing_rows(client):
     original = client.post("/conversations", json={"title": "团队讨论"}).json()
     command.downgrade(cfg, "0001_initial")
     with SessionLocal.begin() as session:
-        owner = session.scalar(select(User).where(User.username == "alice"))
+        # Read only a column present in the legacy schema, not the current User mapping.
+        # 只查询旧结构已有的字段，不加载当前 User 模型新增的字段。
+        owner_id = session.scalar(select(User.id).where(User.username == "alice"))
         legacy_id = uuid4()
         legacy_title = session.scalar(
             text("INSERT INTO conversations (id, user_id) VALUES (:id, :owner) RETURNING title"),
-            {"id": legacy_id, "owner": owner.id},
+            {"id": legacy_id, "owner": owner_id},
         )
         assert legacy_title == "新对话"
     command.upgrade(cfg, "head")

@@ -16,6 +16,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from app.account_recovery import router as recovery_router
 from app.auth import router as auth_router
 from app.db import SessionLocal, engine, get_session
 from app.event_store import (
@@ -79,6 +80,7 @@ app = FastAPI(
 )
 app.mount("/static", StaticFiles(directory=Path(__file__).parent / "static"), name="static")
 app.include_router(auth_router)
+app.include_router(recovery_router)
 log = logging.getLogger(__name__)
 
 

@@ -11,6 +11,103 @@ const vm = require("node:vm");
 
 const source = fs.readFileSync(path.join(__dirname, "../app/static/chat.js"), "utf8");
 
+test("the account button opens settings while logout remains an explicit action", async () => {
+  const client = createClient(async () => { throw new Error("No network needed"); });
+  client.run("activateAccount({id:'alice-id',username:'alice'}); closeAccountMenu()");
+  client.element("account-toggle").listeners.get("click")();
+  assert.equal(client.element("account-menu").hidden, false);
+  assert.equal(client.run("accountId"), "alice-id");
+  client.element("manage-recovery").listeners.get("click")();
+  assert.equal(client.element("security-panel").open, true);
+  assert.equal(client.element("security-current").disabled, false);
+  assert.equal(client.element("security-password").disabled, true);
+});
+
+test("registration shows the code once and requires saving it before normal sign-in", async () => {
+  const seen = [];
+  const client = createClient(async (url, options) => {
+    seen.push([url, JSON.parse(options.body)]);
+    return response({username:"new-user",recovery_code:"SECRET-RECOVERY-CODE"});
+  }, {localStorage:{getItem(){},setItem(){throw new Error("Secrets must not be stored");}}});
+  client.element("open-register").listeners.get("click")();
+  client.element("security-username").value = "new-user";
+  client.element("security-email").value = "new@example.com";
+  client.element("security-password").value = "a long new password";
+  client.element("security-confirm").value = "a long new password";
+  await client.element("security-form").listeners.get("submit")({preventDefault(){}});
+  assert.equal(seen[0][0], "/auth/register");
+  assert.equal(seen[0][1].email, "new@example.com");
+  assert.equal(client.run("authorization"), null);
+  assert.equal(client.element("recovery-result").open, true);
+  assert.equal(client.element("saved-recovery-code").value, "SECRET-RECOVERY-CODE");
+  assert.equal(client.element("security-password").value, "");
+  client.element("recovery-done").listeners.get("click")();
+  assert.equal(client.element("recovery-result").open, true);
+  client.element("recovery-saved").checked = true;
+  client.element("recovery-saved").listeners.get("change")();
+  client.element("recovery-done").listeners.get("click")();
+  assert.equal(client.element("saved-recovery-code").value, "");
+  assert.equal(client.element("login-panel").open, true);
+  assert.equal(client.element("username").value, "new-user");
+});
+
+test("mismatched passwords never submit and recovery errors do not expose a new code", async () => {
+  let requests = 0;
+  const client = createClient(async () => { requests++; return {ok:false,status:400}; });
+  client.run("openSecurity('recover')");
+  client.element("security-password").value = "a long new password";
+  client.element("security-confirm").value = "different password";
+  const submit = client.element("security-form").listeners.get("submit");
+  await submit({preventDefault(){}});
+  assert.equal(requests, 0);
+  assert.match(client.element("security-error").textContent, /do not match/);
+  client.element("security-confirm").value = "a long new password";
+  client.element("security-code").value = "incorrect";
+  await submit({preventDefault(){}});
+  assert.equal(requests, 1);
+  assert.match(client.element("security-error").textContent, /Username or recovery code is incorrect/);
+  assert.equal(client.element("saved-recovery-code").value, "");
+  assert.equal(client.element("security-code").value, "");
+});
+
+test("changing a password fences pending restoration and clears the former account workspace", async () => {
+  let finishRestore;
+  const client = createClient(async (url, options) => {
+    if (url === "/me") return new Promise(resolve => {finishRestore=resolve;});
+    assert.equal(url, "/auth/change-password");
+    assert.equal(options.headers["X-AgentHub-Account"], "alice-id");
+    return response({username:"alice",recovery_code:"REPLACEMENT"});
+  }, {sessionFetch:true});
+  client.run("activateAccount({id:'alice-id',username:'alice'}); drafts.set('a',{content:'private'}); openSecurity('change')");
+  client.element("security-current").value = "old password";
+  client.element("security-password").value = "a long new password";
+  client.element("security-confirm").value = "a long new password";
+  await client.element("security-form").listeners.get("submit")({preventDefault(){}});
+  finishRestore(response({id:"alice-id",username:"alice"}));
+  await new Promise(resolve => setTimeout(resolve, 20));
+  assert.equal(client.run("accountId"), null);
+  assert.equal(client.run("drafts.size"), 0);
+  assert.equal(client.element("saved-recovery-code").value, "REPLACEMENT");
+});
+
+test("replacing a recovery code keeps the session and failed password changes preserve drafts", async () => {
+  let status = 400;
+  const client = createClient(async () => status === 400 ? {ok:false,status} : response({username:"alice",recovery_code:"NEW-CODE"}));
+  client.run("activateAccount({id:'alice-id',username:'alice'}); drafts.set('a',{content:'private'}); openSecurity('code')");
+  client.element("security-current").value = "wrong password";
+  const submit = client.element("security-form").listeners.get("submit");
+  await submit({preventDefault(){}});
+  assert.equal(client.run("accountId"), "alice-id");
+  assert.equal(client.run("drafts.size"), 1);
+  assert.match(client.element("security-error").textContent, /Current password is incorrect/);
+  status = 200;
+  client.element("security-current").value = "correct password";
+  await submit({preventDefault(){}});
+  assert.equal(client.run("accountId"), "alice-id");
+  assert.equal(client.run("drafts.size"), 1);
+  assert.equal(client.element("recovery-done").textContent, "Done");
+});
+
 
 test("a refreshed page restores the HTTP-only session without storing credentials", async () => {
   const requests = [];

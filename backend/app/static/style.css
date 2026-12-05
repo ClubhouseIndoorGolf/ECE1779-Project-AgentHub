@@ -81,7 +81,18 @@ svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width:
 .search-input:focus { border-color: var(--muted); }
 /* Account controls stay below history and truncate long account display names.
    账号操作固定在历史列表下方，较长的显示名称使用省略号避免撑破侧栏。 */
-.sidebar-footer { padding: 16px 3px 12px; }
+.sidebar-footer { padding: 16px 3px 12px; position: relative; }
+.account-menu { position: absolute; bottom: 75px; left: 3px; right: 3px; padding: 6px; background: var(--bg); border: 1px solid var(--border); border-radius: 12px; box-shadow: 0 8px 30px #0002; z-index: 6; }
+.account-menu button { display: block; width: 100%; padding: 11px 12px; border: 0; border-radius: 7px; background: transparent; color: var(--text); text-align: left; font-size: 12px; }
+.account-menu button:hover, .account-menu button:focus-visible { background: var(--hover); }
+.auth-links { display: flex; justify-content: space-between; gap: 12px; margin-top: 18px; }
+.text-button { border: 0; background: transparent; color: var(--text); padding: 4px 0; font-size: 12px; text-decoration: underline; text-underline-offset: 3px; }
+.auth-back { display: block; margin: 20px auto 0; }
+.field-help { color: var(--muted); font-size: 11px; line-height: 1.6; margin: 6px 0 0; }
+.login-dialog .saved-confirmation { display: flex; align-items: flex-start; gap: 10px; line-height: 1.6; }
+.login-dialog .saved-confirmation input { width: auto; margin-top: 3px; }
+.login-dialog .recovery-value { font-family: monospace; font-size: 12px; }
+.login-dialog { max-height: calc(100dvh - 36px); overflow-y: auto; }
 .workspace-label { display: flex; align-items: center; gap: 7px; font-size: 10px; color: var(--muted); padding: 0 8px 18px; }
 .workspace-dot { height: 6px; width: 6px; border: 1px solid var(--muted); border-radius: 2px; }
 .account-button { display: flex; align-items: center; width: 100%; gap: 9px; text-align: left; background: transparent; border: 0; border-radius: 8px; padding: 8px; }

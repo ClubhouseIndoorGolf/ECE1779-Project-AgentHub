@@ -1,5 +1,51 @@
 # Browser login
 
+## Registration and password recovery
+
+The sign-in dialog offers **Create account** and **Forgot password?**. Registration
+requires a unique username, email address and a 12–128 character password. Email
+syntax is checked, but mailbox ownership is not verified and no email is sent.
+Every new account has the ordinary capabilities of the bootstrap account while
+conversations, orders and tickets remain scoped to their owner. The separately
+configured order administrator is unchanged; registration grants no administrative
+override and does not assign another user's demo data.
+
+After registration, save the recovery code in a password manager or download it.
+It is displayed once, contains 160 random bits and is stored only as a SHA-256
+digest. **Forgot password?** accepts the username, saved code and a new password.
+Successful recovery atomically consumes the code, issues a replacement, revokes
+all existing sessions and requires normal sign-in. Codes have no short expiry;
+they remain usable until consumed or replaced. Losing both the password and code
+requires a maintainer to verify ownership independently and use the existing
+`admin set-password` command. An unverified email address is not ownership proof.
+
+The lower-left account button opens **Change password**, **Recovery code** and
+**Log out**. Change password requires the current password, signs out every device
+and replaces the recovery code. Recovery code requires the current password and
+creates a replacement without ending the current session. This also lets existing
+accounts, including `developer`, set up recovery without changing their password.
+The admin password-reset command invalidates the saved recovery code; users can
+create another after signing in. Changing the bootstrap account password also
+requires privately updating `BOOTSTRAP_PASSWORD` in `.env` before smoke checks.
+
+Migration `0011_account_recovery` adds nullable email/recovery fields and a shared
+PostgreSQL throttle table. Existing credentials, browser sessions and business
+records are preserved. Registration allows 10 attempts per client address per hour;
+recovery allows 30 per address and 10 per username per 15 minutes. Password/code
+changes allow 10 attempts per account per 15 minutes. Counters are atomic across
+API replicas and failures count; expired counters are removed on subsequent attempts.
+Throttling does not disable ordinary login. Only trust forwarded client addresses
+from your deployment's reverse proxy; callers must not be able to spoof their IP.
+
+New endpoints: `POST /auth/register`, `/auth/recover`, `/auth/change-password`, and
+`/auth/recovery-code`. All require `X-AgentHub-Request: 1`; signed-in operations also
+preserve the account header check. Secret responses use `Cache-Control: no-store`.
+Passwords and recovery codes are not stored in browser storage or application logs.
+If a successful secret response is lost in transit, sign in with the new password
+and create another recovery code. No extra service, provider or dependency is used.
+
+## Existing session behavior
+
 The web client signs in through `POST /auth/login` and restores the account through
 `GET /me` on page load. The HTTP-only `agenthub_session` cookie lasts **24 hours
 from sign-in**; page reloads do not extend that deadline. Closing and reopening

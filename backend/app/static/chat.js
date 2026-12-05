@@ -95,7 +95,7 @@ function resizeComposer() {
  */
 function setBusy(value) {
   busy = value;
-  for (const id of ["message", "new-chat", "sign-out"]) $(id).disabled = value;
+  for (const id of ["message", "new-chat", "account-toggle", "sign-out"]) $(id).disabled = value;
   document.querySelectorAll("#conversations button, .suggestions button").forEach(button => button.disabled = value);
   resizeComposer();
   $("message-form").setAttribute("aria-busy", String(value));
@@ -1297,8 +1297,8 @@ function activateAccount(account) {
   accountId = account.id;
   $("password").value = "";
   $("account-name").textContent = account.display_name || account.username;
-  $("account-action").textContent = "Sign out";
-  $("sign-out").setAttribute("aria-label", "Sign out");
+  $("account-action").textContent = "Account settings";
+  $("account-toggle").setAttribute("aria-label", "Account settings");
   $("avatar").textContent = (account.display_name || account.username).slice(0, 2).toUpperCase();
 }
 
@@ -1340,13 +1340,175 @@ $("sign-out").addEventListener("click", async () => {
     if (conversation) startStream();
     return;
   } finally { authBusy = false; $("sign-out").disabled = false; }
+  clearSignedInAccount();
+});
+
+// Account security uses the existing session and never keeps secrets in browser storage.
+// 账号安全沿用现有会话，绝不将秘密保存到浏览器存储。
+let securityMode = null;
+let recoveryResultUsername = "";
+let recoveryNeedsLogin = true;
+const securityFields = ["username", "email", "code", "current", "password", "confirm"];
+
+function closeAccountMenu() {
+  $("account-menu").hidden = true;
+  $("account-toggle").setAttribute("aria-expanded", "false");
+}
+
+function clearSignedInAccount() {
+  ++authGeneration;
+  stopStream();
   authorization = null;
   accountId = null;
+  closeAccountMenu();
   $("account-name").textContent = "Your workspace";
   $("account-action").textContent = "Sign in to get started";
-  $("sign-out").setAttribute("aria-label", "Sign in");
+  $("account-toggle").setAttribute("aria-label", "Sign in");
   $("avatar").textContent = "A";
   clearAccountWorkspace();
+}
+
+$("account-toggle").addEventListener("click", () => {
+  if (authBusy || busy) return;
+  if (!authorization) { openLogin(); return; }
+  const opening = $("account-menu").hidden;
+  $("account-menu").hidden = !opening;
+  $("account-toggle").setAttribute("aria-expanded", String(opening));
+  if (opening) $("change-password").focus();
+});
+document.addEventListener("click", event => {
+  if (!event.target.closest(".sidebar-footer")) closeAccountMenu();
+});
+document.addEventListener("keydown", event => {
+  if (event.key === "Escape" && !$("account-menu").hidden) {
+    closeAccountMenu();
+    $("account-toggle").focus();
+  }
+});
+
+function openSecurity(mode) {
+  if (authBusy) return;
+  if (["change", "code"].includes(mode) && !authorization) { openLogin(); return; }
+  closeAccountMenu();
+  $("login-panel").close();
+  closeExecutionDetail();
+  securityMode = mode;
+  const titles = { register: "Create account", recover: "Reset password", change: "Change password", code: "Get a new recovery code" };
+  const descriptions = {
+    register: "Create your own workspace. You’ll receive a recovery code to save before signing in.",
+    recover: "Use the recovery code you saved. After resetting, save your replacement code and sign in again.",
+    change: "Confirm your current password. This signs out all devices and gives you a new recovery code.",
+    code: "Confirm your password to create a recovery code. Any previous code will stop working.",
+  };
+  const active = {
+    register: ["username", "email", "password", "confirm"],
+    recover: ["username", "code", "password", "confirm"],
+    change: ["current", "password", "confirm"], code: ["current"],
+  }[mode];
+  $("security-title").textContent = titles[mode];
+  $("security-description").textContent = descriptions[mode];
+  $("security-submit").textContent = titles[mode];
+  $("security-back").hidden = ["change", "code"].includes(mode);
+  for (const field of securityFields) {
+    $("security-" + field + "-field").hidden = !active.includes(field);
+    $("security-" + field).disabled = !active.includes(field);
+    $("security-" + field).value = "";
+  }
+  if (mode === "recover") $("security-username").value = $("username").value;
+  notice("", "security-error");
+  $("security-panel").showModal();
+  $("security-" + active[0]).focus();
+}
+
+$("open-register").addEventListener("click", () => openSecurity("register"));
+$("open-recover").addEventListener("click", () => openSecurity("recover"));
+$("change-password").addEventListener("click", () => openSecurity("change"));
+$("manage-recovery").addEventListener("click", () => openSecurity("code"));
+$("close-security").addEventListener("click", () => { if (!authBusy) $("security-panel").close(); });
+$("security-back").addEventListener("click", () => {
+  if (!authBusy) { $("security-panel").close(); openLogin(); }
+});
+$("security-panel").addEventListener("cancel", event => { if (authBusy) event.preventDefault(); });
+$("security-panel").addEventListener("close", () => {
+  for (const field of securityFields) $("security-" + field).value = "";
+});
+
+$("security-form").addEventListener("submit", async event => {
+  event.preventDefault();
+  if (authBusy) return;
+  const mode = securityMode;
+  if (mode !== "code" && $("security-password").value !== $("security-confirm").value) {
+    notice("The passwords do not match.", "security-error"); return;
+  }
+  const payload = {};
+  if (["register", "recover"].includes(mode)) payload.username = $("security-username").value.trim();
+  if (mode === "register") payload.email = $("security-email").value.trim();
+  if (mode === "recover") payload.recovery_code = $("security-code").value;
+  if (["change", "code"].includes(mode)) payload.current_password = $("security-current").value;
+  if (mode !== "code") payload.password = $("security-password").value;
+  const paths = { register: "register", recover: "recover", change: "change-password", code: "recovery-code" };
+  authBusy = true;
+  const attempt = ++authGeneration;
+  $("security-submit").disabled = true;
+  $("close-security").disabled = true;
+  notice("", "security-error");
+  try {
+    const result = await api("/auth/" + paths[mode], payload, ["change", "code"].includes(mode) ? authorization : null);
+    if (attempt !== authGeneration) return;
+    recoveryNeedsLogin = mode !== "code";
+    if (recoveryNeedsLogin) clearSignedInAccount();
+    recoveryResultUsername = result.username;
+    $("security-panel").close();
+    $("saved-recovery-code").value = result.recovery_code;
+    $("recovery-saved").checked = false;
+    $("recovery-done").disabled = true;
+    $("recovery-done").textContent = recoveryNeedsLogin ? "Continue to sign in" : "Done";
+    $("recovery-copy-status").textContent = "";
+    $("recovery-result").showModal();
+  } catch (error) {
+    const message = error.status === 429 ? "Too many attempts. Please wait before trying again."
+      : error.status === 409 ? "That username or email is already in use."
+      : error.status === 400 ? (mode === "recover" ? "Username or recovery code is incorrect." : "Current password is incorrect.")
+      : error.status === 401 ? "Your session changed or expired. Close this form and sign in again."
+      : error.status === 422 ? "Check your username, email and password. New passwords need 12–128 characters."
+      : "Could not complete the request. If your password was updated, sign in with it and get a new recovery code from Account settings.";
+    notice(message, "security-error");
+  } finally {
+    authBusy = false;
+    $("security-submit").disabled = false;
+    $("close-security").disabled = false;
+    for (const field of ["code", "current", "password", "confirm"]) $("security-" + field).value = "";
+  }
+});
+
+// Require acknowledgement before dismissing the only display of the new secret.
+// 新秘密只显示一次，用户确认保存后才能关闭。
+$("recovery-result").addEventListener("cancel", event => event.preventDefault());
+$("recovery-saved").addEventListener("change", () => {
+  $("recovery-done").disabled = !$("recovery-saved").checked;
+});
+$("copy-recovery").addEventListener("click", async () => {
+  try {
+    await navigator.clipboard.writeText($("saved-recovery-code").value);
+    $("recovery-copy-status").textContent = "Copied. Store it somewhere safe.";
+  } catch { $("recovery-copy-status").textContent = "Select and copy the code, or download it."; }
+});
+$("download-recovery").addEventListener("click", () => {
+  const text = "AgentHub recovery code\nUsername: " + recoveryResultUsername + "\nCode: " + $("saved-recovery-code").value
+    + "\n\nKeep this private. It can reset your password and can be used once.\n";
+  const url = URL.createObjectURL(new Blob([text], { type: "text/plain" }));
+  const link = document.createElement("a");
+  link.href = url; link.download = "agenthub-recovery-code.txt"; link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+});
+$("recovery-done").addEventListener("click", () => {
+  if (!$("recovery-saved").checked) return;
+  $("recovery-result").close();
+  $("saved-recovery-code").value = "";
+  $("username").value = recoveryResultUsername;
+  recoveryResultUsername = "";
+  if (recoveryNeedsLogin) openLogin();
+  else $("account-toggle").focus();
 });
 
 // Search filters loaded titles locally; sidebar controls preserve a usable keyboard focus.
