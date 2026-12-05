@@ -174,7 +174,7 @@ The assigned employee can ask `Can order 9011 be refunded?` in fixed mode and re
 
 ### Use Demo Tools in the chat workspace
 
-Open **Demo Tools** in the chat header. **Create Account** starts a browser session for the new account. **Create Orders** generates 1, 10, 50, or 100 synthetic orders assigned to the signed-in account. Each batch includes a linked ticket for an eligible refund. Click **Try refund in chat** to fill the composer with a sample request. **View Orders** lists the current account's orders and offers refund prompts from individual rows.
+Open **Demo Tools** in the chat header. All three actions use the app API in both reply modes. **Create Account** starts a browser session for the new account. **Create Orders** generates 1, 10, 50, or 100 synthetic orders assigned to the signed-in account. Each batch includes a linked ticket for an eligible refund. **View Orders** lists the current account's orders and offers refund prompts from individual rows. The refund shortcuts fill the composer with a sample request. Sending the request starts the chat job.
 
 The dialog uses `POST /auth/register`, `POST /demo/order-batches`, and `GET /orders`. The batch endpoint accepts a `count` from 1 to 100 and a UUID `submission_key`. It returns `201` for a new batch, `200` with the original receipt on an identical retry, and `409` when the same account reuses the key with a different count. `GET /orders` sorts by order number in descending order. To read the next page, pass the response's `next_before` as `before`. Apply Alembic revision `0011_demo_order_batches` before serving the new release.
 

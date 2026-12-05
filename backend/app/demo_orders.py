@@ -27,6 +27,8 @@ def allocate_records(session: Session, model: type[Order] | type[Ticket], rows: 
     """Skip IDs already used by administrator intake or older fixtures.
     跳过管理员录入或旧演示数据使用的编号。
     """
+    # Keep the sample positions stable when a conflicting ID has to be replaced.
+    # 重新分配冲突编号时保留样例位置，确保工单仍关联首笔符合退款条件的订单。
     pending = dict(enumerate(rows))
     saved = {}
     for _ in range(8):
@@ -52,6 +54,8 @@ def allocate_records(session: Session, model: type[Order] | type[Ticket], rows: 
 
 
 def generate_demo_orders(session: Session, user_id: UUID, count: int) -> tuple[list[int], int]:
+    # Anchor all sample delivery dates to the same database clock used by the refund policy.
+    # 所有样例的交付日期基于退款规则使用的同一数据库时钟。
     now = session.scalar(select(func.clock_timestamp()))
     rows = []
     for index in range(count):

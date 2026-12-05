@@ -42,6 +42,9 @@ def secure_cookie(request: Request) -> bool:
 
 
 def start_browser_session(session: Session, user: User, request: Request, response: Response):
+    """Use the caller's transaction so registration commits the account and session together.
+    使用调用方的事务，使注册时的账号和会话记录一起提交。
+    """
     token = secrets.token_urlsafe(32)
     previous = request.cookies.get(SESSION_COOKIE, "")
     now = session.scalar(select(func.clock_timestamp()))
@@ -99,6 +102,8 @@ def register(payload: RegisterIn, request: Request, response: Response):
 
     password_hash = hash_password(password)
     with SessionLocal.begin() as session:
+        # Let the unique constraint resolve simultaneous requests for the same normalized name.
+        # 由数据库唯一约束裁决同一规范化用户名的并发注册请求。
         user = session.scalar(
             insert(User)
             .values(username=username, display_name=username, password_hash=password_hash)

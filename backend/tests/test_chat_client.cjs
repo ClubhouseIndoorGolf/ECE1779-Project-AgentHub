@@ -79,14 +79,16 @@ test("login sends the password once and subsequent requests use the cookie accou
   assert.equal(client.element("password").value, "");
 });
 
-test("Demo Tools registers an account, retries the same batch, and lists orders in the dialog", async () => {
+test("Demo Tools supports registration, batch retries, and order lists in Model chat", async () => {
   const keys = [];
+  const writes = [];
   const order = {
     order_id: "9223372036854775807", payment_status: "PAID", fulfillment_status: "DELIVERED",
     paid_total_minor: "12999", currency: "CAD", delivered_at: "2026-11-30T00:00:00Z",
     ticket_id: "100005", refunded: false,
   };
   const client = createClient(async (url, options) => {
+    if (options.method === "POST") writes.push(url);
     if (url === "/auth/register") {
       assert.deepEqual(JSON.parse(options.body), { username: "guest", password: "test-password" });
       return response({ id: "guest-id", username: "guest" });
@@ -105,9 +107,10 @@ test("Demo Tools registers an account, retries the same batch, and lists orders 
       return response({ orders: [{ ...order, order_id: "42", ticket_id: null }], next_before: null });
     }
     throw new Error(url);
-  });
+  }, { replyMode: "openai" });
   const click = id => client.element(id).listeners.get("click")();
   const submit = id => client.element(id).listeners.get("submit")({ preventDefault() {} });
+  await until(() => client.element("mode").textContent === "Model chat");
   await click("demo-tools");
   assert.equal(client.element("demo-panel").open, true);
   assert.equal(client.element("demo-account").hidden, false);
@@ -132,6 +135,7 @@ test("Demo Tools registers an account, retries the same batch, and lists orders 
   client.element("demo-order-list").children[0].children[2].listeners.get("click")();
   assert.equal(client.element("demo-panel").open, false);
   assert.equal(client.element("message").value, "Prepare a refund for ticket 100005");
+  assert.deepEqual(writes, ["/auth/register", "/demo/order-batches", "/demo/order-batches"]);
 });
 
 test("a late order list cannot expose a previous account's orders", async () => {
@@ -404,7 +408,7 @@ function createClient(handler, extraGlobals = {}) {
    * 固定初始化健康检查响应，将业务请求交给各测试场景控制。
    */
   async function fetchClient(url, options) {
-    if (url === "/health") return response({ reply_mode: "fixed" });
+    if (url === "/health") return response({ reply_mode: extraGlobals.replyMode ?? "fixed" });
     if (url === "/me" && !extraGlobals.sessionFetch) return { ok: false, status: 401 };
     if (url === "/auth/logout" && !extraGlobals.sessionFetch) return { ok: true, status: 204 };
     if (url.endsWith("/messages?after_seq=0&limit=1") && !extraGlobals.snapshotFetch)

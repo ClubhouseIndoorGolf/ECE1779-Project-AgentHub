@@ -197,6 +197,8 @@ def list_orders(
     user: User = Depends(current_user),
     session: Session = Depends(get_session),
 ):
+    # A linked ticket must also belong to this account before its ID can appear in the list.
+    # 只有关联工单也归当前账号所有时，列表才返回该工单编号。
     ticket_id = (
         select(Ticket.id)
         .where(Ticket.order_id == Order.id, Ticket.assigned_user_id == user.id)
@@ -258,6 +260,8 @@ def create_demo_order_batch(
             raise HTTPException(401, "Sign in required")
         batch = session.get(DemoOrderBatch, (owner_id, payload.submission_key))
         if batch is None:
+            # Commit the receipt in the same transaction as the generated orders and ticket.
+            # 回执与生成的订单和工单在同一事务中提交。
             order_ids, ticket_id = generate_demo_orders(session, owner_id, payload.count)
             batch = DemoOrderBatch(
                 user_id=owner_id,

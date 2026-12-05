@@ -1363,6 +1363,8 @@ let demoSubmission = null;
 let demoReceipt = null;
 
 function clearDemoOrders() {
+  // Invalidate pending list reads and discard order data on account changes.
+  // 账号切换时使未完成的列表请求失效，并清除上一账号的订单数据。
   demoRead++;
   demoBefore = null;
   demoSubmission = null;
@@ -1396,6 +1398,8 @@ function showDemoReceipt() {
 }
 
 function putDemoPrompt(text) {
+  // Fill a draft so the user controls when a chat job can call the model.
+  // 仅填写会话草稿，由用户决定何时发送可能调用模型的消息。
   if (busy || $("message").value.trim()) {
     notice("Finish your current message before trying this order in chat.", "demo-error");
     return;
@@ -1441,6 +1445,8 @@ function demoOrderRow(order) {
 }
 
 async function loadDemoOrders(append = false) {
+  // A response is usable only while this dialog read and account session are still current.
+  // 只有弹窗查询与账号会话均仍有效时，才显示返回的订单。
   const credentials = authorization;
   if (!credentials || (append && !demoBefore)) return;
   const read = ++demoRead;
@@ -1472,6 +1478,8 @@ async function loadDemoOrders(append = false) {
   }
 }
 
+// The account and order APIs run in both reply modes without sending a chat message.
+// 账号和订单接口在两种回复模式下均可使用，无需提交聊天消息。
 $("demo-tools").addEventListener("click", () => {
   closeExecutionDetail();
   demoPanel.showModal();
@@ -1534,6 +1542,8 @@ $("demo-generate").addEventListener("submit", async event => {
   const submit = $("demo-create-orders");
   if (!credentials || submit.disabled) return;
   const count = Number($("demo-count").value);
+  // A transport error may follow a successful commit. Reuse the key for the same quantity.
+  // 网络错误可能发生在事务提交之后。同一数量的重试沿用原批次标识。
   if (demoSubmission?.count !== count) demoSubmission = { count, submission_key: crypto.randomUUID() };
   const submission = demoSubmission;
   submit.disabled = true;
