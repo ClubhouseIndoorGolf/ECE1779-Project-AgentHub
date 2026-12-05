@@ -99,6 +99,8 @@ svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width:
 .thread-icon { width: 15px; height: 15px; color: var(--muted); }
 #chat-title { margin: 0; font-size: 12px; font-weight: 500; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; max-width: 32vw; }
 .topbar-actions { display: flex; align-items: center; gap: 12px; }
+.demo-launch { border: 0; border-radius: 8px; padding: 8px 11px; background: #2854c8; color: #fff; font-size: 12px; font-weight: 650; white-space: nowrap; }
+.demo-launch:hover { background: #2045a8; }
 /* Mode and job indicators use both text and shape/color so status remains understandable.
    模式与任务提示同时使用文字、形状和颜色传达状态，避免只依赖颜色区分。 */
 .mode-badge { font-size: 10px; color: var(--secondary); white-space: nowrap; display: flex; align-items: center; gap: 6px; }
@@ -217,6 +219,22 @@ svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width:
 .primary-button { display: flex; align-items: center; justify-content: center; gap: 7px; width: 100%; border: 0; border-radius: 8px; background: var(--button); color: var(--button-text); padding: 12px; margin-top: 24px; font-size: 12px; font-weight: 500; }
 .primary-button svg { width: 13px; height: 13px; }
 .primary-button:disabled { opacity: .5; }
+.demo-dialog { width: 550px; padding: 32px; }
+.demo-dialog h2 { text-align: left; margin: 0 0 18px; }
+.demo-actions { display: flex; flex-wrap: wrap; gap: 6px; border-bottom: 1px solid var(--border); padding-bottom: 12px; }
+.demo-actions button, .demo-secondary { border: 1px solid var(--border); border-radius: 8px; background: var(--bg); padding: 8px 10px; font-size: 12px; }
+.demo-actions button:hover, .demo-secondary:hover { background: var(--hover); }
+.demo-actions button[aria-pressed=true] { background: var(--selected); font-weight: 650; }
+.demo-help { color: var(--secondary); font-size: 12px; line-height: 1.55; margin: 14px 0 0; }
+.demo-dialog select, .demo-receipt textarea { width: 100%; color: var(--text); border: 1px solid var(--border); border-radius: 8px; background: var(--input); padding: 10px; }
+.demo-receipt textarea { display: block; resize: vertical; }
+.demo-secondary { margin-top: 10px; }
+.demo-order-list { list-style: none; padding: 0 4px; margin: 0; max-height: min(45dvh, 420px); overflow-y: auto; }
+.demo-order-list li { display: flex; justify-content: space-between; align-items: center; gap: 8px 12px; flex-wrap: wrap; padding: 12px 0; border-bottom: 1px solid var(--border); }
+.demo-order-list li > div { flex: 1 1 160px; }
+.demo-order-list strong, .demo-order-list span { display: block; overflow-wrap: anywhere; }
+.demo-order-list span { color: var(--secondary); font-size: 12px; margin-top: 4px; }
+.demo-order-list .demo-secondary { margin-top: 0; }
 /* Refund details lead with the outcome; colour marks state and is always paired with text.
    退款详情先展示结论；颜色仅辅助表示状态，始终配有文字说明。 */
 .refund-dialog { padding: 24px 26px; text-align: left; overflow-wrap: anywhere; }
@@ -272,6 +290,7 @@ svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width:
   .topbar { height: 58px; padding: 0 12px; } .topbar-actions { gap: 5px; }
   #sidebar-toggle { display: inline-flex; } .thread-icon { display: none; }
   #chat-title { max-width: 34vw; font-size: 11px; } .mode-badge { font-size: 9px; }
+  .login-dialog.demo-dialog { padding: 24px 18px; }
   .job-status { font-size: 10px; max-width: 70px; }
   .welcome { margin-top: 17vh; padding: 0 24px; }
   .welcome h2 { font-size: 26px; max-width: 310px; margin: 0 auto 12px; }
@@ -283,6 +302,9 @@ svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width:
   .app-footer { padding: 12px 18px; } .has-messages .messages { padding: 24px 20px 5px; }
   .message { font-size: 14px; } .has-messages .composer-dock { margin-top: 8px; }
   .composer-note { margin-top: 12px; font-size: 9px; } .login-dialog { padding: 32px 26px; }
+}
+@media(max-width:395px) {
+  .topbar .mode-badge { display: none; }
 }
 @media(max-height:620px) {
   /* Short windows prioritize the composer over decorative welcome content.

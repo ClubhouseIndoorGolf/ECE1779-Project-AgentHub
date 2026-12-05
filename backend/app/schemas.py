@@ -54,6 +54,33 @@ class OrderReceipt(BaseModel):
     order_id: str
 
 
+class DemoOrderBatchCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    count: int = Field(strict=True, ge=1, le=100)
+    submission_key: UUID
+
+
+class DemoOrderBatchOut(BaseModel):
+    order_ids: list[str]
+    ticket_id: str
+
+
+class OrderListItem(BaseModel):
+    order_id: str
+    payment_status: str | None
+    fulfillment_status: str | None
+    paid_total_minor: str | None
+    currency: str | None
+    delivered_at: datetime | None
+    ticket_id: str | None
+    refunded: bool
+
+
+class OrderListPage(BaseModel):
+    orders: list[OrderListItem]
+    next_before: str | None
+
+
 # Reject unknown input fields and provide the English default title.
 # 拒绝未知输入字段，并提供英文默认标题。
 class ConversationCreate(BaseModel):
