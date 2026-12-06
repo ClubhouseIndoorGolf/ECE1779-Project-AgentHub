@@ -24,7 +24,7 @@ def can_manage_credentials(user: User) -> bool:
     # The bootstrap login is shared with graders; only operators may reset its credentials.
     # 初始化账号与评分人员共享，只有运维人员可以重置其凭据。
     shared = os.getenv("BOOTSTRAP_USERNAME", "developer").strip().lower() or "developer"
-    return user.username.strip().lower() != shared
+    return not user.is_shared and user.username.strip().lower() != shared
 
 
 def account_identity(user: User) -> dict:

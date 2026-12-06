@@ -50,23 +50,6 @@ rules. Docker-published ports can bypass ordinary UFW rules; verify reachability
 externally. Do not expose the Docker API or Swarm ports to the public Internet.
 Use HTTPS or an SSH tunnel for HTTP Basic authentication. Swarm overlay traffic stays within the VPC and uses plaintext in this stack.
 
-The API must recover the client address through Caddy and the Swarm routing mesh
-so registration/recovery limits are per client, not shared by the ingress peer.
-Caddy overwrites incoming `X-Forwarded-For`. The API's `FORWARDED_ALLOW_IPS` defaults
-to `127.0.0.1,10.0.0.0/24` (Docker's default ingress subnet). Before deployment,
-check `docker network inspect ingress --format '{{range .IPAM.Config}}{{.Subnet}}{{end}}'`.
-For a custom ingress subnet, set `FORWARDED_ALLOW_IPS` in `.env.cloud` to loopback
-and that actual CIDR; fresh deployments and rolling API updates both apply it.
-For an existing Manager, complete the [pre-rollout upgrade](#upgrade-an-existing-manager-before-the-account-release)
-before merging this release. Sending a new image digest does **not** update the
-installed Manager scripts, delivery config or Caddyfile. The updated delivery
-entry point rejects missing or mismatched ingress trust instead of assuming the
-default subnet, and rolling updates also reconcile `BOOTSTRAP_USERNAME`.
-Do not use `*`, public client networks or the entire private address space.
-This trusts the controlled proxy-to-ingress path, not an end-user header: keep
-the published API port inaccessible to public clients on **every** Swarm node.
-An SSH tunnel is privileged direct access and must be restricted to operators.
-
 On the intended manager, after Docker installation (substitute real private IPs):
 
 ```bash
@@ -369,7 +352,6 @@ absent config. If one exists, review it privately and reconcile the settings.
   DEPLOY_LOCK_PATH=${DEPLOY_LOCK_PATH:-/var/lock/agenthub-deploy.lock}
   API_PUBLISHED_PORT=${API_PUBLISHED_PORT:-18000}
   source /opt/agenthub/deploy/scripts/rollout.sh
-  require_ingress_proxy_trust
   configure
   verify_live_provider
   set -o noclobber
@@ -377,7 +359,7 @@ absent config. If one exists, review it privately and reconcile the settings.
     BOOTSTRAP_USERNAME DB_PASSWORD_SECRET BOOTSTRAP_PASSWORD_SECRET POSTGRES_DATA_PATH \
     POSTGRES_VOLUME_MOUNT POSTGRES_VOLUME_UUID API_PUBLISHED_PORT DEPLOY_LOCK_PATH \
     API_REPLICAS WORKER_REPLICAS WORKER_SSH IMAGE_MODE STORAGE_MODE DEPLOY_TIMEOUT \
-    REPLY_MODE OPENAI_MODEL OPENAI_API_KEY_SECRET FORWARDED_ALLOW_IPS; do
+    REPLY_MODE OPENAI_MODEL OPENAI_API_KEY_SECRET; do
     printf '%s=%q\n' "$name" "${!name}"
   done > /etc/agenthub-delivery/config
 )
@@ -467,93 +449,6 @@ Expect a 308 redirect and then healthy API/database JSON. Caddy flushes
 authenticated SSE replay check and verify event arrival and reconnect cursor.
 Inspect `journalctl -u caddy` for issuance/renewal and verify the public
 certificate chain and expiration after rollout. [Caddy streaming](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy#streaming) · [SSE verification](LIVE_UPDATES.md)
-
-## Upgrade an existing Manager before the account release
-
-**Complete this operator step before merging the account/recovery PR or sending
-its first deployment digest.** Actions sends only an image digest to the already
-installed forced command; it cannot update `/opt/agenthub` from the image. Keep
-automatic releases paused operationally until this step is verified. No SSH key
-replacement or database change is needed for this upgrade.
-
-Use a reviewed checkout of the candidate revision on the Manager. In `.env.cloud`,
-set `FORWARDED_ALLOW_IPS` to `127.0.0.1` plus the **actual** ingress CIDR, including
-custom subnets. Obtain the canonical value with the candidate code:
-
-```bash
-source deploy/scripts/common.sh
-ingress_proxy_trust
-```
-
-Reconcile that one non-secret setting privately in `.env.cloud`; do not print
-the whole file. Then, as the same privileged operator used for initialization,
-install the reviewed scripts and carry the setting into the existing trusted
-delivery config while holding the shared backup/deployment lock:
-
-```bash
-set -euo pipefail
-set +x
-umask 077
-cd /root/ECE1779-Project-AgentHub
-read -rp 'Reviewed full Git commit: ' revision
-[[ $revision =~ ^[a-f0-9]{40}$ ]]
-git cat-file -e "$revision^{commit}"
-source /etc/agenthub-delivery/config
-exec 9>>"$DEPLOY_LOCK_PATH"
-flock -n 9 || { echo 'Another backup or deployment is active'; exit 1; }
-
-stage=$(mktemp -d /opt/agenthub-manager.XXXXXX)
-git archive "$revision" deploy/scripts deploy/swarm deploy/caddy | tar -x --no-same-owner -C "$stage"
-source "$stage/deploy/scripts/common.sh"
-FORWARDED_ALLOW_IPS=$(unset FORWARDED_ALLOW_IPS; source .env.cloud; printf '%s' "${FORWARDED_ALLOW_IPS:-}")
-require_ingress_proxy_trust
-
-backup=$(mktemp -d /var/lib/agenthub-delivery/manager-upgrade.XXXXXX)
-cp -a /opt/agenthub/deploy "$backup/deploy"
-cp -p /etc/agenthub-delivery/config "$backup/config"
-config_tmp=$(mktemp /etc/agenthub-delivery/config.XXXXXX)
-sed '/^FORWARDED_ALLOW_IPS=/d' /etc/agenthub-delivery/config > "$config_tmp"
-printf 'FORWARDED_ALLOW_IPS=%q\n' "$FORWARDED_ALLOW_IPS" >> "$config_tmp"
-chmod 0600 "$config_tmp"
-cp -a "$stage/deploy/scripts/." /opt/agenthub/deploy/scripts/
-cp -a "$stage/deploy/swarm/." /opt/agenthub/deploy/swarm/
-mv -fT "$config_tmp" /etc/agenthub-delivery/config
-cmp "$stage/deploy/scripts/rollout.sh" /opt/agenthub/deploy/scripts/rollout.sh
-cmp "$stage/deploy/scripts/common.sh" /opt/agenthub/deploy/scripts/common.sh
-source /opt/agenthub/deploy/scripts/rollout.sh
-source /etc/agenthub-delivery/config
-require_ingress_proxy_trust
-printf '%s\n' "$revision" > /opt/agenthub/manager-revision
-flock -u 9
-```
-
-The backup retains the prior scripts/config if installation is interrupted; do
-not send a deployment request until both comparisons and the trust check pass.
-Keep the shared account name in the delivery config aligned with the existing
-bootstrap account. The new API guard protects that configured name, including
-non-default grader usernames.
-
-Reconcile the reviewed `deploy/caddy/Caddyfile` with `/etc/caddy/Caddyfile`,
-preserving site-specific settings. Its upstream must replace `X-Forwarded-For`
-with `{remote_host}`. Validate and reload Caddy using the existing domain/port
-environment and the [HTTPS procedure](#public-https-or-ssh-only-access); the image
-rollout does not install this host file. Keep the published API port blocked
-from public clients on every node.
-
-Repeat the delivery-identity preflight from initialization, then allow the
-reviewed application rollout. Afterward verify the API service's
-`FORWARDED_ALLOW_IPS` equals `ingress_proxy_trust` and its `BOOTSTRAP_USERNAME`
-equals the delivery config. Use narrow `docker service inspect` templates for
-these two non-secret values, not a dump of the full service environment.
-
-Rehearse the upgrade on a disposable stack with a **custom ingress CIDR**, old
-installed Manager files and a delivery config lacking proxy trust. Confirm the
-updated entry point refuses that stale config before any rollout. After updating
-the scripts/config and rolling the existing API replicas, use two distinct
-client addresses through Caddy: exhausting one client's registration allowance
-must not block the other; caller-supplied forwarding headers must not bypass the
-limit. Verify the database counters use those actual client addresses across
-replicas. Do not exhaust registration limits from a shared production/grader IP.
 
 ## Initial installation and planned downtime
 

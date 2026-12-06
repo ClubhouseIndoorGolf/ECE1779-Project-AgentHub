@@ -94,7 +94,10 @@ def test_account_and_demo_migration_branches_preserve_saved_data(accounts, revis
     finally:
         command.upgrade(cfg, "head")
     with SessionLocal() as session:
-        assert session.scalar(text("SELECT version_num FROM alembic_version")) == "0012_merge_accounts_demo"
+        assert (
+            session.scalar(text("SELECT version_num FROM alembic_version"))
+            == ScriptDirectory.from_config(cfg).get_current_head()
+        )
         assert session.get(Conversation, cid).user_id == accounts[0]
         if revision == "0011_account_recovery":
             user = session.get(User, accounts[0])

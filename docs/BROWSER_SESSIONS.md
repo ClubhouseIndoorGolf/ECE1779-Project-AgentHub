@@ -37,6 +37,9 @@ issued recovery code cannot reset this account. The account menu hides those
 actions and retains logout. Login, chats, Demo Tools and ordinary permissions
 remain available. `/auth/login` and `/me` expose `can_manage_credentials` so the
 browser follows the server's policy, including with a custom bootstrap username.
+The existing bootstrap command records this policy in the database, so API
+replicas do not need a new environment setting or Manager script to identify a
+custom shared login. Bootstrap preserves existing passwords and sessions.
 Operators retain the `admin set-password` path and must privately synchronize
 the configured bootstrap credential before smoke checks. This restriction does
 not reset passwords that were changed before the fix; operators must restore a
@@ -47,21 +50,24 @@ PostgreSQL throttle table. Existing credentials, browser sessions and business
 records are preserved. Migration `0012_merge_accounts_demo` joins this migration
 with `0011_demo_order_batches`; either previously deployed branch can upgrade to
 the same head without changing already-applied migrations or removing data.
+Migration `0013_shared_accounts` adds the shared-account flag. The normal deployment
+already runs migrations and bootstrap before replacing API/worker containers;
+this also marks an existing shared login without changing its credentials.
 Demo Tools' **Create Account** opens the same registration and recovery-code flow;
 its order generation, listing, refund shortcuts and ownership checks are preserved.
 Configured bootstrap and order-administrator names remain reserved.
-Registration allows 10 attempts per client address per hour;
-recovery allows 30 per address and 10 per username per 15 minutes. Password/code
+Registration has no IP-based attempt limit. Recovery allows 10 attempts per
+username per 15 minutes. Password/code
 changes allow 10 attempts per account per 15 minutes. Counters are atomic across
 API replicas and failures count; expired counters are removed on subsequent attempts.
-Throttling does not disable ordinary login. Only trust forwarded client addresses
-from your deployment's reverse proxy; callers must not be able to spoof their IP.
-The Swarm API trusts loopback and its ingress subnet (`10.0.0.0/24` by default)
-through `FORWARDED_ALLOW_IPS`, including during rolling updates. Caddy replaces
-`X-Forwarded-For` with the connecting client address. If ingress uses a custom
-subnet, configure its actual CIDR as described in the cloud deployment guide.
-The API's published port must remain blocked from public access on every node.
-Local Compose keeps Uvicorn's loopback-only default trust.
+Throttling does not disable ordinary login and does not use client IP addresses
+or forwarding headers. Users behind one proxy do not share these account limits;
+obsolete IP counters from earlier versions are ignored. Registration is therefore
+not protected by an application attempt quota.
+
+This feature uses the existing migration/bootstrap and image rollout. No new
+Caddy setting, proxy CIDR, Manager installation or delivery-config update is
+required.
 
 New endpoints: `POST /auth/register`, `/auth/recover`, `/auth/change-password`, and
 `/auth/recovery-code`. All require `X-AgentHub-Request: 1`; signed-in operations also

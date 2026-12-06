@@ -23,6 +23,7 @@ def save_user(username: str, password: str, *, bootstrap=False, reset=False):
         user = session.scalar(select(User).where(User.username == username).with_for_update())
         if user:
             if bootstrap:
+                user.is_shared = True
                 # Do not reset an existing account during a container restart.
                 # 容器重启时不重置已有账号。
                 return
@@ -34,7 +35,14 @@ def save_user(username: str, password: str, *, bootstrap=False, reset=False):
         elif reset:
             raise ValueError("User does not exist")
         else:
-            session.add(User(username=username, display_name=username, password_hash=hash_password(password)))
+            session.add(
+                User(
+                    username=username,
+                    display_name=username,
+                    password_hash=hash_password(password),
+                    is_shared=bootstrap,
+                )
+            )
 
 
 def seed_demo_orders(primary_username: str, secondary_username: str, *, with_tickets: bool = False):

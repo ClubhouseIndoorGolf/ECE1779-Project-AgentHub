@@ -36,7 +36,6 @@ Swarm, not a shared development database, for the first rehearsal.
 | `POSTGRES_DB`, `POSTGRES_USER` | Default `agenthub`; keep consistent with an initialized database |
 | `BOOTSTRAP_USERNAME` | Default `developer`; bootstrap preserves existing account passwords |
 | `API_PUBLISHED_PORT` | Default `18000`; published on every Swarm node |
-| `FORWARDED_ALLOW_IPS` | Trusted loopback and ingress CIDR; default `127.0.0.1,10.0.0.0/24`. Match `docker network inspect ingress` for custom networks. Keep the API port private and use Caddy to replace client forwarding headers. |
 | `API_REPLICAS`, `WORKER_REPLICAS` | Default `2`; set both to `0` during database setup |
 
 `docker stack deploy` does not automatically load the repository's `.env` and

@@ -11,14 +11,13 @@ from alembic import command
 from alembic.config import Config
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select, text
-from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
 from app.account_recovery import recovery_digest
 from app.db import SessionLocal
 from app.main import app
 from app.manage import save_user
 from app.models import AuthRateLimit, User
-from app.security import SESSION_COOKIE, verify_password
+from app.security import SESSION_COOKIE, digest, verify_password
 
 HEADERS = {"X-AgentHub-Request": "1"}
 PASSWORD = "a long original password1"
@@ -253,28 +252,62 @@ def test_malformed_auth_json_does_not_echo_secrets(client):
     assert all(set(error) == {"loc", "msg", "type"} for error in response.json()["detail"])
 
 
-@pytest.mark.parametrize("second_ip", ["198.51.100.2", "2001:db8::2"])
-def test_swarm_proxy_clients_have_separate_shared_registration_buckets(second_ip):
-    proxied = ProxyHeadersMiddleware(app, trusted_hosts="127.0.0.1,10.0.0.0/24")
-    with TestClient(proxied, client=("10.0.0.2", 50000)) as first:
-        first.headers["X-Forwarded-For"] = "198.51.100.1"
-        for index in range(10):
-            assert register(first).status_code == (201 if index == 0 else 409)
-    # Another API/ingress peer must share the first IP's limit, not the second IP's bucket.
-    # 另一 API/入口节点共享第一个 IP 的限额，而不影响第二个 IP 的限额。
-    with TestClient(proxied, client=("10.0.0.3", 50001)) as second:
-        second.headers["X-Forwarded-For"] = "198.51.100.1"
-        assert register(second).status_code == 429
-        second.headers["X-Forwarded-For"] = second_ip
-        assert register(second, username="second", email="second@example.com").status_code == 201
+def test_registration_and_recovery_ignore_shared_proxy_addresses_and_legacy_ip_limits():
+    with SessionLocal.begin() as session:
+        for scope in ("register", "recover-ip"):
+            session.add(
+                AuthRateLimit(
+                    bucket=digest(scope + ":10.0.0.2"),
+                    attempts=999,
+                    expires_at=func.clock_timestamp() + timedelta(hours=1),
+                )
+            )
+    with TestClient(app, client=("10.0.0.2", 50000)) as browser:
+        for index in range(12):
+            registered = register(browser, username=f"user-{index}", email=f"user-{index}@example.com")
+            assert registered.status_code == 201
+        assert recover(browser, registered.json()["recovery_code"], username="user-11").status_code == 200
+        assert login(browser, "user-11", NEW_PASSWORD).status_code == 200
 
 
-def test_untrusted_peers_cannot_evade_registration_limits_with_forwarding_headers():
-    proxied = ProxyHeadersMiddleware(app, trusted_hosts="127.0.0.1,10.0.0.0/24")
-    with TestClient(proxied, client=("198.51.100.5", 50000)) as direct:
-        for index in range(11):
-            direct.headers["X-Forwarded-For"] = f"203.0.113.{index + 1}"
-            assert register(direct).status_code == (201 if index == 0 else 409 if index < 10 else 429)
+def test_recovery_limit_is_per_account_even_when_users_share_one_proxy(client):
+    register(client)
+    second = register(client, username="second", email="second@example.com").json()["recovery_code"]
+    for _ in range(10):
+        assert recover(client, "incorrect").status_code == 400
+    assert recover(client, "incorrect").status_code == 429
+    assert recover(client, second, username="second").status_code == 200
+    assert login(client).status_code == 200
+
+
+@pytest.mark.parametrize("existing", [False, True])
+def test_bootstrap_persists_shared_policy_without_api_environment_changes(client, monkeypatch, existing):
+    monkeypatch.delenv("BOOTSTRAP_USERNAME", raising=False)
+    username = "custom-shared-grader"
+    if existing:
+        save_user(username, PASSWORD)
+        assert login(client, username, PASSWORD).status_code == 200
+        token = client.cookies[SESSION_COOKIE]
+        with SessionLocal() as session:
+            original_hash = session.scalar(select(User).where(User.username == username)).password_hash
+    save_user(username, "ignored-bootstrap-password1" if existing else PASSWORD, bootstrap=True)
+    with SessionLocal() as session:
+        user = session.scalar(select(User).where(User.username == username))
+        assert user.is_shared is True
+        assert verify_password(PASSWORD, user.password_hash)
+        if existing:
+            assert user.password_hash == original_hash
+    if existing:
+        assert client.cookies[SESSION_COOKIE] == token
+        assert client.get("/me").status_code == 200
+    assert login(client, username, PASSWORD).json()["can_manage_credentials"] is False
+    assert client.get("/me", auth=(username, PASSWORD)).json()["can_manage_credentials"] is False
+    for path, payload in (
+        ("change-password", {"current_password": PASSWORD, "password": NEW_PASSWORD}),
+        ("recovery-code", {"current_password": PASSWORD}),
+    ):
+        assert client.post("/auth/" + path, headers=HEADERS, json=payload).status_code == 403
+    assert client.get("/me", auth=("alice", "alice-test-password")).json()["can_manage_credentials"] is True
 
 
 def test_recovery_consumes_code_revokes_all_sessions_and_preserves_history(client):
