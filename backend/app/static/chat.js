@@ -235,6 +235,9 @@ function authExpired(current) {
   // stopStream 同时清除待执行的历史刷新重试。
   stopStream();
   authorization = null;
+  closeAccountMenu();
+  $("account-action").textContent = "Sign in to get started";
+  $("account-toggle").setAttribute("aria-label", "Sign in");
   notice("Your session has expired. Please sign in again.");
   openLogin();
 }
@@ -1475,10 +1478,15 @@ $("security-form").addEventListener("submit", async event => {
     $("recovery-copy-status").textContent = "";
     $("recovery-result").showModal();
   } catch (error) {
+    if (attempt !== authGeneration) return;
+    if (error.status === 401 && ["change", "code"].includes(mode)) {
+      $("security-panel").close();
+      authExpired(stream);
+      return;
+    }
     const message = error.status === 429 ? "Too many attempts. Please wait before trying again."
       : error.status === 409 ? "That username or email is unavailable. Choose another or sign in."
       : error.status === 400 ? (mode === "recover" ? "Username or recovery code is incorrect." : "Current password is incorrect.")
-      : error.status === 401 ? "Your session changed or expired. Close this form and sign in again."
       : error.status === 422 ? "Check your username and email. Use a 12–128 character password with at least one letter (A–Z or a–z) and one number (0–9)."
       : "Could not complete the request. If your password was updated, sign in with it and get a new recovery code from Account settings.";
     notice(message, "security-error");

@@ -45,10 +45,18 @@ changes allow 10 attempts per account per 15 minutes. Counters are atomic across
 API replicas and failures count; expired counters are removed on subsequent attempts.
 Throttling does not disable ordinary login. Only trust forwarded client addresses
 from your deployment's reverse proxy; callers must not be able to spoof their IP.
+The Swarm API trusts loopback and its ingress subnet (`10.0.0.0/24` by default)
+through `FORWARDED_ALLOW_IPS`, including during rolling updates. Caddy replaces
+`X-Forwarded-For` with the connecting client address. If ingress uses a custom
+subnet, configure its actual CIDR as described in the cloud deployment guide.
+The API's published port must remain blocked from public access on every node.
+Local Compose keeps Uvicorn's loopback-only default trust.
 
 New endpoints: `POST /auth/register`, `/auth/recover`, `/auth/change-password`, and
 `/auth/recovery-code`. All require `X-AgentHub-Request: 1`; signed-in operations also
 preserve the account header check. Secret responses use `Cache-Control: no-store`.
+Authentication validation errors also use `no-store` and include only the field,
+error type and message, never the submitted input or validator context.
 Passwords and recovery codes are not stored in browser storage or application logs.
 If a successful secret response is lost in transit, sign in with the new password
 and create another recovery code. No extra service, provider or dependency is used.
@@ -84,6 +92,11 @@ stale tab cannot silently act as another account after a different tab signs in.
 Explicit HTTP Basic API clients remain supported. Invalid explicit credentials
 never fall back to another account's cookie. Ownership, approvals, queue ordering,
 and submission idempotency are unchanged.
+HTTP Basic credentials use UTF-8, matching browser sign-in for passwords with
+additional non-ASCII characters. Password changes and recovery work with both
+entry points. Malformed Base64 or UTF-8 credentials return the same quiet `401`.
+An expired session in account settings closes the form and opens sign-in even
+without an active chat stream, retaining drafts for the same account.
 
 Run the additive migration before updating APIs. Older images ignore the new
 table. Image rollback may require signing in again through the old client; do

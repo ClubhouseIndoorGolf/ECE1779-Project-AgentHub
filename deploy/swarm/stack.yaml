@@ -151,6 +151,9 @@ services:
     environment:
       <<: *app-env
       SESSION_COOKIE_SECURE: ${SESSION_COOKIE_SECURE:-true}
+      # Trust only the routing mesh subnet; Caddy replaces incoming forwarding headers.
+      # 仅信任路由网格子网；Caddy 会替换外部传入的转发头。
+      FORWARDED_ALLOW_IPS: ${FORWARDED_ALLOW_IPS:-127.0.0.1,10.0.0.0/24}
       BOOTSTRAP_USERNAME: ${BOOTSTRAP_USERNAME:-developer}
       ORDER_ADMIN_USERNAME: ${ORDER_ADMIN_USERNAME:-}
     command: [uvicorn, app.main:app, --host, 0.0.0.0, --port, "8000"]

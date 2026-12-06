@@ -11,6 +11,7 @@ from alembic import command
 from alembic.config import Config
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select, text
+from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
 from app.account_recovery import recovery_digest
 from app.db import SessionLocal
@@ -137,6 +138,97 @@ def test_existing_password_without_numbers_still_signs_in_and_can_set_up_recover
     assert response.status_code == 200
     assert client.get("/me").status_code == 200
     assert client.get("/me", auth=("alice", "alice-test-password")).status_code == 200
+
+
+def test_unicode_passwords_work_in_browser_and_basic_after_registration_change_and_recovery(client):
+    original = "original-password1-é密码🔐"
+    changed = "changed-password2-é密码🔐"
+    recovered = "recovered-password3-é密码🔐"
+    assert register(client, password=original).status_code == 201
+    assert login(client, password=original).status_code == 200
+    assert client.get("/me", auth=("new-user", original)).status_code == 200
+    response = client.post(
+        "/auth/change-password",
+        headers=HEADERS,
+        json={"current_password": original, "password": changed},
+    )
+    assert response.status_code == 200
+    assert client.get("/me", auth=("new-user", original)).status_code == 401
+    assert client.get("/me", auth=("new-user", changed)).status_code == 200
+    assert login(client, password=changed).status_code == 200
+    assert recover(client, response.json()["recovery_code"], password=recovered).status_code == 200
+    assert client.get("/me", auth=("new-user", changed)).status_code == 401
+    assert client.get("/me", auth=("new-user", recovered)).status_code == 200
+    assert login(client, password=recovered).status_code == 200
+
+
+@pytest.mark.parametrize(
+    "path,payload,field",
+    [
+        (
+            "register",
+            {"username": "valid", "email": "valid@example.com", "password": "short-secret"},
+            "password",
+        ),
+        (
+            "register",
+            {"username": "valid", "email": "valid@example.com", "password": "letters-only-secret"},
+            "password",
+        ),
+        ("login", {"username": "alice", "password": ["secret-password"]}, "password"),
+        (
+            "change-password",
+            {"current_password": ["secret-current"], "password": NEW_PASSWORD},
+            "current_password",
+        ),
+        ("recovery-code", {"current_password": "secret-current" * 100}, "current_password"),
+        (
+            "recover",
+            {"username": "alice", "password": NEW_PASSWORD, "recovery_code": ["secret-recovery"]},
+            "recovery_code",
+        ),
+    ],
+)
+def test_auth_validation_errors_omit_inputs_and_are_not_cached(client, path, payload, field):
+    response = client.post("/auth/" + path, headers=HEADERS, json=payload)
+    assert response.status_code == 422
+    assert response.headers["cache-control"] == "no-store"
+    errors = response.json()["detail"]
+    assert any(error["loc"][-1] == field for error in errors)
+    assert all(set(error) == {"loc", "msg", "type"} and error["msg"] for error in errors)
+    assert "secret" not in response.text and NEW_PASSWORD not in response.text
+
+
+def test_malformed_auth_json_does_not_echo_secrets(client):
+    response = client.post("/auth/login", headers=HEADERS, content='{"password":"secret-value",')
+    assert response.status_code == 422
+    assert response.headers["cache-control"] == "no-store"
+    assert "secret-value" not in response.text
+    assert all(set(error) == {"loc", "msg", "type"} for error in response.json()["detail"])
+
+
+@pytest.mark.parametrize("second_ip", ["198.51.100.2", "2001:db8::2"])
+def test_swarm_proxy_clients_have_separate_shared_registration_buckets(second_ip):
+    proxied = ProxyHeadersMiddleware(app, trusted_hosts="127.0.0.1,10.0.0.0/24")
+    with TestClient(proxied, client=("10.0.0.2", 50000)) as first:
+        first.headers["X-Forwarded-For"] = "198.51.100.1"
+        for index in range(10):
+            assert register(first).status_code == (201 if index == 0 else 409)
+    # Another API/ingress peer must share the first IP's limit, not the second IP's bucket.
+    # 另一 API/入口节点共享第一个 IP 的限额，而不影响第二个 IP 的限额。
+    with TestClient(proxied, client=("10.0.0.3", 50001)) as second:
+        second.headers["X-Forwarded-For"] = "198.51.100.1"
+        assert register(second).status_code == 429
+        second.headers["X-Forwarded-For"] = second_ip
+        assert register(second, username="second", email="second@example.com").status_code == 201
+
+
+def test_untrusted_peers_cannot_evade_registration_limits_with_forwarding_headers():
+    proxied = ProxyHeadersMiddleware(app, trusted_hosts="127.0.0.1,10.0.0.0/24")
+    with TestClient(proxied, client=("198.51.100.5", 50000)) as direct:
+        for index in range(11):
+            direct.headers["X-Forwarded-For"] = f"203.0.113.{index + 1}"
+            assert register(direct).status_code == (201 if index == 0 else 409 if index < 10 else 429)
 
 
 def test_recovery_consumes_code_revokes_all_sessions_and_preserves_history(client):

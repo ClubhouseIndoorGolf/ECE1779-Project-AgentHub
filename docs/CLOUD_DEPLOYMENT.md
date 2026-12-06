@@ -50,6 +50,18 @@ rules. Docker-published ports can bypass ordinary UFW rules; verify reachability
 externally. Do not expose the Docker API or Swarm ports to the public Internet.
 Use HTTPS or an SSH tunnel for HTTP Basic authentication. Swarm overlay traffic stays within the VPC and uses plaintext in this stack.
 
+The API must recover the client address through Caddy and the Swarm routing mesh
+so registration/recovery limits are per client, not shared by the ingress peer.
+Caddy overwrites incoming `X-Forwarded-For`. The API's `FORWARDED_ALLOW_IPS` defaults
+to `127.0.0.1,10.0.0.0/24` (Docker's default ingress subnet). Before deployment,
+check `docker network inspect ingress --format '{{range .IPAM.Config}}{{.Subnet}}{{end}}'`.
+For a custom ingress subnet, set `FORWARDED_ALLOW_IPS` in `.env.cloud` to loopback
+and that actual CIDR; fresh deployments and rolling API updates both apply it.
+Do not use `*`, public client networks or the entire private address space.
+This trusts the controlled proxy-to-ingress path, not an end-user header: keep
+the published API port inaccessible to public clients on **every** Swarm node.
+An SSH tunnel is privileged direct access and must be restricted to operators.
+
 On the intended manager, after Docker installation (substitute real private IPs):
 
 ```bash

@@ -81,6 +81,13 @@ rollout "$ACTION" "$STATE_DIR/release"
 
 
 class RolloutTests(unittest.TestCase):
+    def test_rollout_uses_configured_ingress_subnet_for_api_only(self):
+        result = self.invoke(FORWARDED_ALLOW_IPS="127.0.0.1,10.42.0.0/24")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        updates = [line for line in self.trace.read_text().splitlines() if line.startswith("service update")]
+        self.assertIn("FORWARDED_ALLOW_IPS=127.0.0.1,10.42.0.0/24", updates[0])
+        self.assertNotIn("FORWARDED_ALLOW_IPS", updates[1])
+
     def test_openai_rollout_preserves_worker_mount_and_model_through_rollback(self):
         settings = dict(REPLY_MODE="openai", OPENAI_MODEL="gpt-5.4-mini", OPENAI_API_KEY_SECRET="test-openai-v2",
                         OLD_OPENAI_SECRET="test-openai-v2")
@@ -90,6 +97,7 @@ class RolloutTests(unittest.TestCase):
         self.assertIn("REPLY_MODE=openai", updates[0])
         self.assertNotIn("--secret-add", updates[0])
         self.assertIn("SESSION_COOKIE_SECURE=true", updates[0])
+        self.assertIn("FORWARDED_ALLOW_IPS=127.0.0.1,10.0.0.0/24", updates[0])
         self.assertNotIn("--secret-rm", updates[1])
         self.assertNotIn("--secret-add", updates[1])
         self.assertIn("OPENAI_MODEL=gpt-5.4-mini", updates[1])
@@ -473,9 +481,11 @@ class HttpsTests(unittest.TestCase):
 
     def test_redirect_and_event_arrival_before_upstream_closes(self):
         release = threading.Event()
+        forwarded = []
 
         class Stream(BaseHTTPRequestHandler):
             def do_GET(self):
+                forwarded.append(self.headers.get("X-Forwarded-For"))
                 self.send_response(200)
                 self.send_header("Content-Type", "text/event-stream")
                 self.end_headers()
@@ -528,9 +538,10 @@ class HttpsTests(unittest.TestCase):
                     conn.close()
                 conn = HTTPSConnection("localhost", https_port, timeout=3, context=ssl.create_default_context(cafile=str(ca)))
                 try:
-                    conn.request("GET", "/events")
+                    conn.request("GET", "/events", headers={"X-Forwarded-For": "198.51.100.99"})
                     response = conn.getresponse()
                     self.assertEqual(response.status, 200)
+                    self.assertEqual(forwarded, ["127.0.0.1"])
                     self.assertEqual(response.getheader("Strict-Transport-Security"), "max-age=31536000")
                     self.assertEqual(response.getheader("Content-Type"), "text/event-stream")
                     self.assertEqual(response.readline(), b"data: ready\n")

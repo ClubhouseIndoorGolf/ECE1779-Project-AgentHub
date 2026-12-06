@@ -23,6 +23,37 @@ test("the account button opens settings while logout remains an explicit action"
   assert.equal(client.element("security-password").disabled, true);
 });
 
+for (const mode of ["change", "code"]) {
+  test(`expired ${mode} session without a conversation returns to sign-in and preserves drafts`, async () => {
+    const client = createClient(async url => {
+      if (url === "/auth/login") return response({id:"alice-id",username:"alice"});
+      if (url === "/conversations") return response([]);
+      return {ok:false,status:401};
+    });
+    client.run(`activateAccount({id:'alice-id',username:'alice'}); drafts.set('saved-chat',{content:'Keep me'}); openSecurity('${mode}')`);
+    client.element("message").value = "Unsent message";
+    client.element("security-current").value = "old password";
+    client.element("security-password").value = "new password1";
+    client.element("security-confirm").value = "new password1";
+    await client.element("security-form").listeners.get("submit")({preventDefault(){}});
+    assert.equal(client.run("authorization"), null);
+    assert.equal(client.run("stream"), null);
+    assert.equal(client.run("conversation"), null);
+    assert.equal(client.element("security-panel").open, false);
+    assert.equal(client.element("security-current").value, "");
+    assert.equal(client.element("login-panel").open, true);
+    assert.equal(client.run("drafts.get('saved-chat').content"), "Keep me");
+    assert.equal(client.element("message").value, "Unsent message");
+    client.element("login-panel").close();
+    client.element("account-toggle").listeners.get("click")();
+    assert.equal(client.element("login-panel").open, true);
+    assert.equal(client.element("account-menu").hidden, true);
+    await client.element("login-form").listeners.get("submit")({preventDefault(){}});
+    assert.equal(client.run("authorization.id"), "alice-id");
+    assert.equal(client.run("drafts.get('saved-chat').content"), "Keep me");
+  });
+}
+
 test("registration shows the code once and requires saving it before normal sign-in", async () => {
   const seen = [];
   const client = createClient(async (url, options) => {
