@@ -128,13 +128,6 @@ def throttle(scope, identity, limit, seconds=900):
         raise HTTPException(429, "Too many attempts. Try again later.", headers={"Retry-After": str(seconds)})
 
 
-def public_attempt(request, scope, limit, seconds=900):
-    require_browser_request(request)
-    # Use the server's client address, never a caller-supplied forwarding header.
-    # 使用服务器识别的客户端地址，不直接信任请求中的转发头。
-    throttle(scope, request.client.host if request.client else "unknown", limit, seconds)
-
-
 def result(response, user, code):
     response.headers["Cache-Control"] = "no-store"
     return {"username": user.username, "recovery_code": code}
@@ -160,7 +153,7 @@ def require_personal_account(user):
 
 @router.post("/register", status_code=201)
 def register(payload: RegisterIn, request: Request, response: Response):
-    public_attempt(request, "register", 10, 3600)
+    require_browser_request(request)
     # Preserve the reserved names from Demo Tools, including accounts not yet initialized.
     # 保留 Demo Tools 的受保护名称规则，包括尚未初始化的账号。
     reserved = {os.getenv("BOOTSTRAP_USERNAME", "developer"), os.getenv("ORDER_ADMIN_USERNAME", "")}
@@ -189,7 +182,7 @@ def register(payload: RegisterIn, request: Request, response: Response):
 
 @router.post("/recover")
 def recover(payload: RecoverIn, request: Request, response: Response):
-    public_attempt(request, "recover-ip", 30)
+    require_browser_request(request)
     throttle("recover-account", payload.username, 10)
     candidate = recovery_digest(payload.recovery_code)
     with SessionLocal.begin() as session:

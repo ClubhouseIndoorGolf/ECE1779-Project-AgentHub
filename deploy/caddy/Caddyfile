@@ -4,9 +4,6 @@
 	}
 	header Strict-Transport-Security "max-age=31536000"
 	reverse_proxy 127.0.0.1:{$API_PUBLISHED_PORT:18000} {
-		# Replace caller-supplied addresses at the public trust boundary.
-		# 在公共信任边界替换调用方提供的地址。
-		header_up X-Forwarded-For {remote_host}
 		stream_close_delay 2m
 	}
 }

@@ -51,6 +51,9 @@ class User(Base):
     # 旧账号可不填邮箱；邮箱仅作联系信息，不用于证明账号归属。
     email: Mapped[str | None] = mapped_column(Text)
     recovery_code_hash: Mapped[str | None] = mapped_column(Text)
+    # Bootstrap records shared-account policy for all API replicas, independent of host settings.
+    # 初始化将共享账号策略持久化，所有 API 副本无需主机配置即可读取。
+    is_shared: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
     # Salted hash; never a plaintext password.
     # 加盐哈希，不是明文密码。
     password_hash: Mapped[str] = mapped_column(Text)
