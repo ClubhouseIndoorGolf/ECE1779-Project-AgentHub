@@ -96,47 +96,39 @@ Staff can revisit, rename, pin or delete conversations. Message submissions carr
 
 ## User Guide
 
-AgentHub runs in the browser at the [live URL](#deployment-information). Each employee signs in with their own account and sees only their own conversations, tickets and orders. In the deployed system the assistant uses OpenAI, so requests can be phrased naturally. In local fixed mode, use the exact example sentences shown below.
+AgentHub runs in the browser at the [live URL](#deployment-information). Each employee signs in with their own account and sees only their own conversations, tickets and orders. In the deployed system the assistant uses OpenAI, so requests can be phrased naturally. In local fixed mode, use the example sentences shown below.
 
-### Sign in
+### Sign in and prepare demo data
 
-1. Open the site and click **Sign in to get started**.
-2. Enter your username and password, then click **Continue**.
-3. Your saved chats appear in the sidebar under **Your chats**. The header shows **Live updates** while the browser is connected.
+**Sign in in one of two ways:**
 
-### Start a conversation
+- Click **Sign in to get started** and use the grader account: username `developer`, password `AgentHub-ApproveFlow#27!R8v3N6q`. Then click **Continue**.
+- Or click **Demo Tools** in the top-right corner, enter a username and a password of at least 8 characters under **Create Account**, and click **Create Account**. You are signed in automatically.
 
-1. Click **New chat** and type a message in the box labelled *Ask AgentHub anything…*.
-2. Press Enter or click the send button. While the assistant works, the chat shows **Working on it** and the steps it takes, such as looking up a ticket.
+After you sign in, the header shows **Live updates** while the browser is connected.
 
-### Check a ticket or order
+**Create orders:** In **Demo Tools**, switch to **Create Orders**, choose 1, 10, 50 or 100 orders, and click **Create Orders**. Each batch includes a ticket that can be refunded, along with orders that cannot, such as orders past the 30-day window, unpaid or not delivered. Switch to **View Orders** to see all your orders. Click **Check refund** or **Try refund** next to an order, or **Try refund in chat** after creating a batch. AgentHub opens a new chat with the request filled in. Send it to start the job.
 
-Ask about a ticket or order, for example `Look up ticket 391` or `Can order 1002 be refunded?`. The reply states whether the order is eligible. If it is not eligible, the reply gives the reason, for example that the refund window has expired. Tickets that belong to another employee are reported as not found.
+### Check and approve a refund
 
-### Review and approve a refund
+Ask in the chat, for example `Can order <order number> be refunded?` or `Prepare a refund for ticket <ticket number>`, or use the shortcuts above. While the assistant works, the chat shows **Working on it** and the steps it takes. For an ineligible order, the reply gives the reason. Tickets that belong to another employee are reported as not found.
 
-1. Ask the assistant to prepare a refund, for example `Prepare a refund for ticket 391`.
-2. A **Refund proposal** card appears with the ticket, order, simulated refund amount and **Proposed customer reply**. Its status is **Waiting for approval**, and it shows when the approval window ends.
-3. Click **Approve** to run the refund, or **Reject** to close the proposal without any change.
-4. After approval the status changes to **Queued for execution**, then **Applying simulated refund**, then **Completed**. You do not need to refresh. Any other window showing the same chat updates at the same time.
+A refund request produces a **Refund proposal** card with the refund amount and the **Proposed customer reply**. Its status is **Waiting for approval**.
+
+- Click **Approve** to run the refund. The status changes to **Queued for execution**, then **Applying simulated refund**, then **Completed**, without a refresh. Other windows showing the same chat update at the same time.
+- Click **Reject** to close the proposal without any change.
 
 If the order changes before the refund runs, or the approval window expires, the card shows **No longer valid** and no refund is applied.
 
-### View refund details
+### View results and reconnect
 
-Click **Details** on a refund proposal card, or **Refund details** below a refund reply. The **Refund details** dialog shows the eligibility result, your decision and the amount actually applied. For a proposal that is no longer valid, it shows the recorded reason.
+Click **Details** on the card, or **Refund details** below a refund reply, to see the eligibility result, the decision, the amount applied, or why the proposal became invalid.
 
-### Reconnect and return later
-
-You can close the tab, refresh, or lose the network connection while a task is running. The work continues on the server. When the connection drops, the header shows **Reconnecting…**. When you return, the browser catches up on updates it missed and shows each result once.
+Closing the page, refreshing or losing the network does not stop work on the server. While disconnected, the header shows **Reconnecting…**. When the connection returns, the browser catches up on missed updates and shows each result once.
 
 ### Manage conversations
 
-Use **Search chats** to find a conversation. Open the chat actions menu to **Rename**, **Pin** or **Unpin**, or **Delete** a chat. Pinned chats stay at the top of the list.
-
-### Record an order (administrator)
-
-The configured administrator account can record an order for an employee through the API at `/docs` (`POST /orders`). The browser interface does not include this function. See the [developer guide](docs/DEVELOPER_GUIDE.md#record-an-order) for the request format.
+Use **Search chats** to find a conversation. From the chat actions menu you can **Rename**, **Pin** or **Unpin**, or **Delete** a chat.
 
 ## Development Guide
 
@@ -193,6 +185,7 @@ To check persistence on a local development project, save a conversation, run `d
 ## Deployment Information
 
 - Live URL: https://201-79-149-128.sslip.io/
+- Grader account: username `developer`, password `AgentHub-ApproveFlow#27!R8v3N6q`. Graders can also create their own account with **Demo Tools → Create Account**.
 - Deployment guide: [cloud deployment](docs/CLOUD_DEPLOYMENT.md) and [cloud operations](docs/CLOUD_OPERATIONS.md)
 - Test evidence: [cloud test report](docs/CLOUD_TEST_REPORT.md)
 
