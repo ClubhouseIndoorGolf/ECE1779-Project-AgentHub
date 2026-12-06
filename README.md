@@ -193,6 +193,8 @@ We used ChatGPT to explore how to queue background work. It suggested a separate
 
 Yuzhe used Codex to investigate a Swarm deployment that reported a worker error even though both replicas were later healthy. An offline regression test showed how an SSH probe could skip the second worker in the health check. That gave us a reproducible bug to fix, while the cause of the original cloud error remained uncertain. Yuzhe also checked the revised probe on the running cluster. [Cloud debugging discussion and evidence](ai-session.md#example-1-why-did-the-health-check-miss-the-second-worker)
 
+Across the project, we used AI extensively to help triage issues, interpret errors, debug failures, draft test cases, and write boilerplate and routine implementation code. Team members set requirements and made design decisions, reviewed generated code, and used code review sessions to check correctness, security, and integration with existing components. We treated AI output as a draft, revised or rejected unsuitable suggestions, and verified changes with relevant tests and runtime checks. The team remained responsible for what was merged and delivered.
+
 ## Individual Contributions
 
 | Member | Main responsibilities | Key contributions (PRs, files, tests) |
