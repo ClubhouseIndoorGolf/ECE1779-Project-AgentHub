@@ -19,6 +19,7 @@ from app.db import SessionLocal
 from app.models import AuthRateLimit, AuthSession, User
 from app.security import (
     SESSION_COOKIE,
+    can_manage_credentials,
     current_user,
     digest,
     hash_password,
@@ -152,6 +153,11 @@ def clear_cookie(request, response):
     )
 
 
+def require_personal_account(user):
+    if not can_manage_credentials(user):
+        raise HTTPException(403, "This shared account's credentials are managed by an operator")
+
+
 @router.post("/register", status_code=201)
 def register(payload: RegisterIn, request: Request, response: Response):
     public_attempt(request, "register", 10, 3600)
@@ -192,7 +198,13 @@ def recover(payload: RecoverIn, request: Request, response: Response):
         user = session.scalar(select(User).where(User.username == payload.username).with_for_update())
         expected = user.recovery_code_hash if user and user.recovery_code_hash else digest("no-recovery-code")
         valid = secrets.compare_digest(candidate, expected)
-        if not user or not user.is_active or not user.recovery_code_hash or not valid:
+        if (
+            not user
+            or not user.is_active
+            or not user.recovery_code_hash
+            or not valid
+            or not can_manage_credentials(user)
+        ):
             raise HTTPException(400, "Username or recovery code is incorrect")
         code = new_recovery_code()
         replace_password(session, user, payload.password, code)
@@ -207,6 +219,7 @@ def change_password(
     payload: ChangePasswordIn, request: Request, response: Response, account: User = Depends(current_user)
 ):
     require_browser_request(request)
+    require_personal_account(account)
     throttle("account-security", str(account.id), 10)
     with SessionLocal.begin() as session:
         user = session.scalar(select(User).where(User.id == account.id).with_for_update())
@@ -227,6 +240,7 @@ def replace_recovery_code(
     payload: CurrentPasswordIn, request: Request, response: Response, account: User = Depends(current_user)
 ):
     require_browser_request(request)
+    require_personal_account(account)
     throttle("account-security", str(account.id), 10)
     with SessionLocal.begin() as session:
         user = session.scalar(select(User).where(User.id == account.id).with_for_update())

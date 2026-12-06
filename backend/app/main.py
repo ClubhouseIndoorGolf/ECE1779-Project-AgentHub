@@ -84,7 +84,7 @@ from app.schemas import (
     ProposalDecisionOut,
     SubmissionOut,
 )
-from app.security import current_user, require_order_admin, session_user
+from app.security import account_identity, current_user, require_order_admin, session_user
 
 app = FastAPI(
     title="AgentHub Backend", version="0.2.0", description="Durable chat jobs with optional model replies."
@@ -160,7 +160,7 @@ def me(response: Response, user: User = Depends(current_user)):
     仅返回已验证账号的公开身份字段，不包含密码哈希或其他认证信息。
     """
     response.headers["Cache-Control"] = "no-store"
-    return {"id": user.id, "username": user.username, "display_name": user.display_name}
+    return account_identity(user)
 
 
 @app.post(

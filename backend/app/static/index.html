@@ -8,7 +8,7 @@
   <meta name="color-scheme" content="light dark">
   <title>AgentHub</title>
   <link rel="stylesheet" href="/static/style.css?v=account-recovery-2">
-  <script src="/static/chat.js?v=account-review-3" defer></script>
+  <script src="/static/chat.js?v=shared-account-4" defer></script>
 </head>
 <body>
   <!-- Reuse inline SVG symbols for controls without external icon fonts or image requests.
@@ -46,6 +46,7 @@
       <div class="sidebar-footer">
         <div class="workspace-label"><span class="workspace-dot"></span>Personal workspace</div>
         <div id="account-menu" class="account-menu" role="group" aria-label="Account actions" hidden>
+          <p id="shared-account-notice" class="field-help" hidden>Shared account. Use a personal account to manage your password and recovery code.</p>
           <button id="change-password" type="button">Change password</button>
           <button id="manage-recovery" type="button">Recovery code</button>
           <button id="sign-out" type="button">Log out</button>

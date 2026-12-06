@@ -1297,7 +1297,10 @@ $("login-form").addEventListener("submit", async event => {
 function activateAccount(account) {
   // Each login gets a new identity object so late reads cannot replace a newer session's UI.
   // 每次登录创建新的标识对象，防止旧请求覆盖新会话界面。
-  authorization = { id: account.id };
+  authorization = { id: account.id, can_manage_credentials: account.can_manage_credentials !== false };
+  $("change-password").hidden = !authorization.can_manage_credentials;
+  $("manage-recovery").hidden = !authorization.can_manage_credentials;
+  $("shared-account-notice").hidden = authorization.can_manage_credentials;
   if (accountId !== null && account.id !== accountId) clearAccountWorkspace();
   if (account.id !== accountId) clearDemoOrders();
   accountId = account.id;
@@ -1382,7 +1385,7 @@ $("account-toggle").addEventListener("click", () => {
   const opening = $("account-menu").hidden;
   $("account-menu").hidden = !opening;
   $("account-toggle").setAttribute("aria-expanded", String(opening));
-  if (opening) $("change-password").focus();
+  if (opening) $($("change-password").hidden ? "sign-out" : "change-password").focus();
 });
 document.addEventListener("click", event => {
   if (!event.target.closest(".sidebar-footer")) closeAccountMenu();
@@ -1397,6 +1400,10 @@ document.addEventListener("keydown", event => {
 function openSecurity(mode) {
   if (authBusy) return;
   if (["change", "code"].includes(mode) && !authorization) { openLogin(); return; }
+  if (["change", "code"].includes(mode) && authorization.can_manage_credentials === false) {
+    notice("This shared account is managed by an operator. Create a personal account to manage your credentials.");
+    return;
+  }
   closeAccountMenu();
   if (demoPanel.open) demoPanel.close();
   $("login-panel").close();
@@ -1487,6 +1494,7 @@ $("security-form").addEventListener("submit", async event => {
     const message = error.status === 429 ? "Too many attempts. Please wait before trying again."
       : error.status === 409 ? "That username or email is unavailable. Choose another or sign in."
       : error.status === 400 ? (mode === "recover" ? "Username or recovery code is incorrect." : "Current password is incorrect.")
+      : error.status === 403 ? "This shared account's credentials are managed by an operator."
       : error.status === 422 ? "Check your username and email. Use a 12–128 character password with at least one letter (A–Z or a–z) and one number (0–9)."
       : "Could not complete the request. If your password was updated, sign in with it and get a new recovery code from Account settings.";
     notice(message, "security-error");

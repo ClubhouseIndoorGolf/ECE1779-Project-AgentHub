@@ -107,6 +107,8 @@ AgentHub runs in the browser at the [live URL](#deployment-information). Each em
 
 Use the lower-left account menu to change your password, replace your recovery code or log out. **Forgot password?** accepts your saved recovery code and issues a replacement after resetting the password. Existing passwords remain valid. See [account recovery](docs/BROWSER_SESSIONS.md) for details.
 
+The shared grader account's credentials are managed by the operator: its menu offers logout, and self-service password changes and recovery are disabled. Create a personal account to use those features.
+
 After you sign in, the header shows **Live updates** while the browser is connected.
 
 **Create orders:** In **Demo Tools**, switch to **Create Orders**, choose 1, 10, 50 or 100 orders, and click **Create Orders**. Each batch includes a ticket that can be refunded, along with orders that cannot, such as orders past the 30-day window, unpaid or not delivered. Switch to **View Orders** to see all your orders. Click **Check refund** or **Try refund** next to an order, or **Try refund in chat** after creating a batch. AgentHub opens a new chat with the request filled in. Send it to start the job.

@@ -82,11 +82,59 @@ rollout "$ACTION" "$STATE_DIR/release"
 
 class RolloutTests(unittest.TestCase):
     def test_rollout_uses_configured_ingress_subnet_for_api_only(self):
-        result = self.invoke(FORWARDED_ALLOW_IPS="127.0.0.1,10.42.0.0/24")
+        result = self.invoke(FORWARDED_ALLOW_IPS="127.0.0.1,10.42.0.0/24", BOOTSTRAP_USERNAME="shared-grader")
         self.assertEqual(result.returncode, 0, result.stderr)
         updates = [line for line in self.trace.read_text().splitlines() if line.startswith("service update")]
         self.assertIn("FORWARDED_ALLOW_IPS=127.0.0.1,10.42.0.0/24", updates[0])
         self.assertNotIn("FORWARDED_ALLOW_IPS", updates[1])
+        self.assertIn("BOOTSTRAP_USERNAME=shared-grader", updates[0])
+
+    def test_existing_manager_config_must_match_actual_custom_ingress_before_rollout(self):
+        command = r'''
+source "$SCRIPT/rollout.sh"
+docker() {
+  [[ "$1 $2 $3" == 'network inspect ingress' ]] || exit 90
+  printf '%s\n' "$INGRESS_CONFIG"
+}
+source() {
+  if [[ $1 == /etc/agenthub-delivery/config ]]; then builtin source "$DELIVERY_CONFIG"
+  else builtin source "$@"; fi
+}
+configure() { STACK=test; API_REPLICAS=2; WORKER_REPLICAS=2; IMAGE_MODE=registry; STORAGE_MODE=volume; }
+rollout() {
+  update_args=()
+  provider_update_args api test_api
+  printf '%s\n' "${update_args[@]}"
+}
+delivery_main deploy
+'''
+        config = self.directory / "delivery-config"
+        for setting in ("", "127.0.0.1,10.0.0.0/24", "*", "127.0.0.1,10.42.0.0/24"):
+            with self.subTest(setting=setting):
+                config.write_text(f"FORWARDED_ALLOW_IPS='{setting}'\nBOOTSTRAP_USERNAME=shared-grader\n")
+                result = subprocess.run([BASH, "-c", command], capture_output=True, text=True, timeout=5,
+                    env=dict(os.environ, SCRIPT=bash_path(SCRIPTS), DELIVERY_CONFIG=bash_path(config),
+                             IMAGE_REPOSITORY=REPOSITORY, REPLY_MODE="fixed",
+                             SSH_ORIGINAL_COMMAND="deploy sha256:" + "b" * 64,
+                             DEPLOY_LOCK_PATH=bash_path(self.directory / "lock"),
+                             INGRESS_CONFIG='[{"Subnet":"10.42.0.0/24"}]'))
+                if setting == "127.0.0.1,10.42.0.0/24":
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertIn("FORWARDED_ALLOW_IPS=" + setting, result.stdout)
+                    self.assertIn("BOOTSTRAP_USERNAME=shared-grader", result.stdout)
+                else:
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn("Manager", result.stderr)
+                    self.assertEqual(result.stdout, "")
+
+    def test_ingress_discovery_rejects_missing_invalid_or_unbounded_networks(self):
+        command = 'source "$SCRIPT/common.sh"; docker() { printf "%s" "$INGRESS_CONFIG"; }; ingress_proxy_trust'
+        for config in ("[]", "invalid", '[{}]', '[{"Subnet":"0.0.0.0/0"}]', '[{"Subnet":"bad"}]'):
+            with self.subTest(config=config):
+                result = subprocess.run([BASH, "-c", command], capture_output=True, text=True, timeout=5,
+                    env=dict(os.environ, SCRIPT=bash_path(SCRIPTS), INGRESS_CONFIG=config))
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(result.stdout, "")
 
     def test_openai_rollout_preserves_worker_mount_and_model_through_rollback(self):
         settings = dict(REPLY_MODE="openai", OPENAI_MODEL="gpt-5.4-mini", OPENAI_API_KEY_SECRET="test-openai-v2",

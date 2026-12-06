@@ -26,10 +26,21 @@ The lower-left account button opens **Change password**, **Recovery code** and
 **Log out**. Change password requires the current password, signs out every device
 and replaces the recovery code. Recovery code requires the current password and
 creates a replacement without ending the current session. This also lets existing
-accounts, including `developer`, set up recovery without changing their password.
+personal accounts set up recovery without changing their password.
 The admin password-reset command invalidates the saved recovery code; users can
-create another after signing in. Changing the bootstrap account password also
-requires privately updating `BOOTSTRAP_PASSWORD` in `.env` before smoke checks.
+create another after signing in.
+
+The configured `BOOTSTRAP_USERNAME` (default `developer`) is the shared grader
+login. Its password and recovery credentials are operator-managed: self-service
+password changes and recovery-code generation return `403`, and even a previously
+issued recovery code cannot reset this account. The account menu hides those
+actions and retains logout. Login, chats, Demo Tools and ordinary permissions
+remain available. `/auth/login` and `/me` expose `can_manage_credentials` so the
+browser follows the server's policy, including with a custom bootstrap username.
+Operators retain the `admin set-password` path and must privately synchronize
+the configured bootstrap credential before smoke checks. This restriction does
+not reset passwords that were changed before the fix; operators must restore a
+compromised shared credential and clear its recovery code with that command.
 
 Migration `0011_account_recovery` adds nullable email/recovery fields and a shared
 PostgreSQL throttle table. Existing credentials, browser sessions and business

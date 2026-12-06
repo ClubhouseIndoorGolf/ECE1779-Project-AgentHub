@@ -20,6 +20,22 @@ SESSION_COOKIE = "agenthub_session"
 SESSION_SECONDS = 24 * 60 * 60
 
 
+def can_manage_credentials(user: User) -> bool:
+    # The bootstrap login is shared with graders; only operators may reset its credentials.
+    # 初始化账号与评分人员共享，只有运维人员可以重置其凭据。
+    shared = os.getenv("BOOTSTRAP_USERNAME", "developer").strip().lower() or "developer"
+    return user.username.strip().lower() != shared
+
+
+def account_identity(user: User) -> dict:
+    return {
+        "id": user.id,
+        "username": user.username,
+        "display_name": user.display_name,
+        "can_manage_credentials": can_manage_credentials(user),
+    }
+
+
 def validate_account_credentials(username: str, password: str) -> str:
     """Normalize and validate credentials shared by the CLI and demo registration.
     规范化并验证命令行和演示注册共用的凭据。

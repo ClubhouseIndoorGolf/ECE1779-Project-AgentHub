@@ -12,6 +12,33 @@ note() { printf '%s\n' "$*"; }
 # 检查命令是否可用，不执行命令本身。
 need() { command -v "$1" >/dev/null || fail "Required command missing: $1"; }
 
+# Discover the routing mesh CIDRs instead of assuming a default on an existing Manager.
+# 发现路由网格的实际 CIDR，不假设已有 Manager 使用默认子网。
+ingress_proxy_trust() {
+  local config
+  config=$(docker network inspect ingress --format '{{json .IPAM.Config}}') || return 1
+  python3 -c '
+import ipaddress, json, sys
+try:
+    networks = {str(ipaddress.ip_network(row["Subnet"])) for row in json.loads(sys.argv[1])}
+    if not networks or any(ipaddress.ip_network(value).prefixlen == 0 for value in networks):
+        raise ValueError("Missing or unrestricted ingress network")
+except (KeyError, TypeError, ValueError):
+    sys.exit("Cannot determine bounded ingress subnets")
+print(",".join(["127.0.0.1", *sorted(networks)]))
+' "$config"
+}
+
+# Existing delivery configs must be upgraded explicitly before either rollout operation.
+# 在部署或回滚之前，必须显式升级已有的交付配置。
+require_ingress_proxy_trust() {
+  local expected
+  [[ -n ${FORWARDED_ALLOW_IPS:-} ]] || fail 'Missing FORWARDED_ALLOW_IPS; complete the pre-rollout Manager upgrade'
+  expected=$(ingress_proxy_trust) || fail 'Cannot verify Manager ingress proxy trust'
+  [[ $FORWARDED_ALLOW_IPS == "$expected" ]] || fail 'FORWARDED_ALLOW_IPS differs from ingress; update the Manager delivery config'
+  export FORWARDED_ALLOW_IPS
+}
+
 # Read and validate settings shared by the plan, preflight, and apply commands.
 # 读取并验证计划、预检和部署命令共用的设置。
 configure() {

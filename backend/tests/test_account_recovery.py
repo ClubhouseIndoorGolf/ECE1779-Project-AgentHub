@@ -71,7 +71,8 @@ def test_registration_login_and_isolated_workspace(client):
         assert verify_password(PASSWORD, user.password_hash)
     assert login(client).status_code == 200
     identity = client.get("/me").json()
-    assert set(identity) == {"id", "username", "display_name"}
+    assert set(identity) == {"id", "username", "display_name", "can_manage_credentials"}
+    assert identity["can_manage_credentials"] is True
     assert client.get("/conversations").json() == []
     assert client.get(f"/conversations/{private_chat}/messages").status_code == 404
     assert client.post("/conversations", json={}, headers=HEADERS).status_code == 201
@@ -138,6 +139,51 @@ def test_existing_password_without_numbers_still_signs_in_and_can_set_up_recover
     assert response.status_code == 200
     assert client.get("/me").status_code == 200
     assert client.get("/me", auth=("alice", "alice-test-password")).status_code == 200
+
+
+@pytest.mark.parametrize("configured", [None, "  Grader-Shared  "])
+def test_shared_login_cannot_change_or_recover_credentials_and_keeps_other_sessions(
+    client, monkeypatch, configured
+):
+    if configured is None:
+        monkeypatch.delenv("BOOTSTRAP_USERNAME", raising=False)
+    else:
+        monkeypatch.setenv("BOOTSTRAP_USERNAME", configured)
+    username = configured.strip().lower() if configured else "developer"
+    save_user(username, PASSWORD)
+    legacy_code = "legacy-shared-recovery-code"
+    with SessionLocal.begin() as session:
+        user = session.scalar(select(User).where(User.username == username))
+        user.recovery_code_hash = recovery_digest(legacy_code)
+        old_hash = user.password_hash
+    response = login(client, username, PASSWORD)
+    assert response.status_code == 200 and response.json()["can_manage_credentials"] is False
+    with TestClient(app) as other:
+        assert login(other, username, PASSWORD).status_code == 200
+        for auth in (None, (username, PASSWORD)):
+            for path, payload in (
+                ("change-password", {"current_password": PASSWORD, "password": NEW_PASSWORD}),
+                ("recovery-code", {"current_password": PASSWORD}),
+            ):
+                denied = client.post("/auth/" + path, headers=HEADERS, json=payload, auth=auth)
+                assert denied.status_code == 403 and "recovery_code" not in denied.json()
+        assert recover(client, legacy_code, username=username).status_code == 400
+        assert client.get("/me").json()["can_manage_credentials"] is False
+        assert other.get("/me").status_code == 200
+        assert client.get("/me", auth=(username, PASSWORD)).status_code == 200
+        assert client.post("/conversations", headers=HEADERS, json={}).status_code == 201
+        with SessionLocal() as session:
+            user = session.scalar(select(User).where(User.username == username))
+            assert user.password_hash == old_hash
+            assert user.recovery_code_hash == recovery_digest(legacy_code)
+        assert client.post("/auth/logout", headers=HEADERS).status_code == 204
+        assert other.get("/me").status_code == 200
+    # Operators retain the existing recovery path for the shared login.
+    # 运维人员仍可使用现有管理命令恢复共享账号。
+    save_user(username, NEW_PASSWORD, reset=True)
+    assert login(client, username, NEW_PASSWORD).status_code == 200
+    with SessionLocal() as session:
+        assert session.scalar(select(User).where(User.username == username)).recovery_code_hash is None
 
 
 def test_unicode_passwords_work_in_browser_and_basic_after_registration_change_and_recovery(client):

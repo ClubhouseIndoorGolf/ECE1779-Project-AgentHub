@@ -16,6 +16,7 @@ from app.models import AuthSession, User
 from app.security import (
     SESSION_COOKIE,
     SESSION_SECONDS,
+    account_identity,
     authenticate,
     digest,
     require_browser_request,
@@ -64,7 +65,7 @@ def start_browser_session(session: Session, user: User, request: Request, respon
         path="/",
     )
     response.headers["Cache-Control"] = "no-store"
-    return {"id": user.id, "username": user.username, "display_name": user.display_name}
+    return account_identity(user)
 
 
 @router.post("/login")

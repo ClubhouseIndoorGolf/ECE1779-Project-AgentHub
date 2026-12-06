@@ -23,6 +23,29 @@ test("the account button opens settings while logout remains an explicit action"
   assert.equal(client.element("security-password").disabled, true);
 });
 
+test("the shared account hides credential actions while retaining logout and personal-account controls", async () => {
+  const client = createClient(async url => {
+    assert.equal(url, "/auth/logout");
+    return response({});
+  });
+  client.run("activateAccount({id:'shared-id',username:'grader',can_manage_credentials:false}); closeAccountMenu()");
+  client.element("account-toggle").listeners.get("click")();
+  assert.equal(client.element("change-password").hidden, true);
+  assert.equal(client.element("manage-recovery").hidden, true);
+  assert.equal(client.element("shared-account-notice").hidden, false);
+  client.run("openSecurity('change'); openSecurity('code')");
+  assert.notEqual(client.element("security-panel").open, true);
+  assert.match(client.element("notice").textContent, /shared account.*operator/);
+  await client.element("sign-out").listeners.get("click")();
+  assert.equal(client.run("authorization"), null);
+  client.run("activateAccount({id:'personal-id',username:'personal',can_manage_credentials:true})");
+  assert.equal(client.element("change-password").hidden, false);
+  assert.equal(client.element("manage-recovery").hidden, false);
+  assert.equal(client.element("shared-account-notice").hidden, true);
+  client.run("openSecurity('change')");
+  assert.equal(client.element("security-panel").open, true);
+});
+
 for (const mode of ["change", "code"]) {
   test(`expired ${mode} session without a conversation returns to sign-in and preserves drafts`, async () => {
     const client = createClient(async url => {
