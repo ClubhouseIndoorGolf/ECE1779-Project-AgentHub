@@ -10,16 +10,14 @@ docs/DEVELOPER_GUIDE.md; link to it rather than copying it here.
 
 ## Video Demo
 
-> **TODO:** Add the 2–5 minute demo URL (YouTube, Dropbox or Google Drive with instructor and TA access). Narration must be in our own voices. Show the live URL, the refund workflow, containers, PostgreSQL, Swarm orchestration and monitoring.
-
-Video: TODO
+[Watch the AgentHub video demo](https://drive.google.com/file/d/1ySaRzfhgkW7lm68LLGDEpiXfk6Qkcfvp/view?usp=sharing)
 
 ## Team Information
 
 | Name | Student number | Preferred email |
 | --- | --- | --- |
 | Jinxi Hu | 1013561405 | jinxi.hu@mail.utoronto.ca |
-| Shawn Chen | TODO | TODO |
+| Shawn Chen | 1000297476 | shavvn.chen@mail.utoronto.ca |
 | Chengxi Xiong | 1013879554 | chengxi.xiong@mail.utoronto.ca |
 | Yuzhe Zou | 1013145972 | yuzhe.zou@mail.utoronto.ca |
 
@@ -197,12 +195,10 @@ Yuzhe used Codex to investigate a Swarm deployment that reported a worker error 
 
 ## Individual Contributions
 
-> **TODO:** Each member writes their own entry. It must match the Git history and pull requests. The proposal's division of labour is the starting point below.
-
 | Member | Main responsibilities | Key contributions (PRs, files, tests) |
 | --- | --- | --- |
 | Jinxi Hu | Backend APIs and access control, PostgreSQL storage and job queue, refund approvals and order intake, server-side SSE, and integration testing. | Chat API and durable job queue ([initial implementation](https://github.com/RavenHu001/ECE1779-Project-AgentHub/commit/405365f)). Refund eligibility, approval, and saved outcomes ([#3](https://github.com/RavenHu001/ECE1779-Project-AgentHub/pull/3), [#4](https://github.com/RavenHu001/ECE1779-Project-AgentHub/pull/4), [#8](https://github.com/RavenHu001/ECE1779-Project-AgentHub/pull/8), [#15](https://github.com/RavenHu001/ECE1779-Project-AgentHub/pull/15)). Ordered SSE replay across API replicas ([#7](https://github.com/RavenHu001/ECE1779-Project-AgentHub/pull/7)). Request validation, conflict codes, and idempotent order intake ([#12](https://github.com/RavenHu001/ECE1779-Project-AgentHub/pull/12), [#20](https://github.com/RavenHu001/ECE1779-Project-AgentHub/pull/20)). Worker and browser regression fixes ([#1](https://github.com/RavenHu001/ECE1779-Project-AgentHub/pull/1), [#6](https://github.com/RavenHu001/ECE1779-Project-AgentHub/pull/6), [#9](https://github.com/RavenHu001/ECE1779-Project-AgentHub/pull/9), [#10](https://github.com/RavenHu001/ECE1779-Project-AgentHub/pull/10)). |
-| Shawn Chen | Agent execution | TODO |
+| Shawn Chen | Agent execution and recovery, chat workspace, OpenAI integration, and account security | Built bounded model chat, worker lease renewal, and the chat workspace ([#1](https://github.com/RavenHu001/ECE1779-Project-AgentHub/pull/1)). Added approval-gated agent tools, saved checkpoints, crash recovery, live activity, and conversation management, with regression tests and execution evaluation tools ([#9](https://github.com/RavenHu001/ECE1779-Project-AgentHub/pull/9)). Enabled cloud OpenAI through Swarm secrets and persistent 24-hour browser sessions ([#17](https://github.com/RavenHu001/ECE1779-Project-AgentHub/pull/17)). Added registration, recovery codes, password rules, and account security tests ([#28](https://github.com/RavenHu001/ECE1779-Project-AgentHub/pull/28), awaiting merge). Fixed deployment timeout checks ([#5](https://github.com/RavenHu001/ECE1779-Project-AgentHub/pull/5)) and wrote the development handoff ([#2](https://github.com/RavenHu001/ECE1779-Project-AgentHub/pull/2)). |
 | Chengxi Xiong | Browser live updates, refund details, and browser tests | Connected the chat to SSE so progress and approval results appear without refreshing, resuming from the last saved event after a disconnect and ignoring duplicate or stale updates ([#6](https://github.com/RavenHu001/ECE1779-Project-AgentHub/pull/6), [#10](https://github.com/RavenHu001/ECE1779-Project-AgentHub/pull/10)). Built the refund details view, which shows the eligibility reasons, refund steps, applied amount, or why a proposal became invalid ([#10](https://github.com/RavenHu001/ECE1779-Project-AgentHub/pull/10), [#16](https://github.com/RavenHu001/ECE1779-Project-AgentHub/pull/16), [#24](https://github.com/RavenHu001/ECE1779-Project-AgentHub/pull/24)). Added [browser client tests](backend/tests/test_chat_client.cjs) for expired sessions, late responses after switching chats, and refund details. |
 | Yuzhe Zou | DigitalOcean deployment, storage, monitoring and release automation | Deployed the two-node Swarm with persistent PostgreSQL storage and fixed per-replica health checks. Added HTTPS, scheduled backups to private Spaces, verified an isolated database restore, and exercised a service update and rollback. Automated delivery after successful main-branch CI with an independent PR review gate. [Swarm setup (#5)](https://github.com/RavenHu001/ECE1779-Project-AgentHub/pull/5), [health checks (#11)](https://github.com/RavenHu001/ECE1779-Project-AgentHub/pull/11), [cloud operations (#13)](https://github.com/RavenHu001/ECE1779-Project-AgentHub/pull/13), [delivery workflow (#19)](https://github.com/RavenHu001/ECE1779-Project-AgentHub/pull/19), [cloud test results](docs/CLOUD_TEST_REPORT.md) |
 
