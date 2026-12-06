@@ -319,6 +319,18 @@ class DeploymentTests(unittest.TestCase):
         command = r'''
 export MANAGER_ID=manager DEPLOY_TIMEOUT="$PROBE_TIMEOUT"
 source "$COMMON_SH"
+# Use a virtual clock so runner scheduling cannot expire setup before the intended probe.
+# 使用虚拟时钟，避免运行器调度在目标探针之前耗尽准备时间。
+unset SECONDS
+SECONDS=0
+snapshot_function=$(declare -f service_healthy)
+eval "${snapshot_function/service_healthy/original_service_healthy}"
+service_healthy() {
+    local result=0
+    original_service_healthy "$@" || result=$?
+    SECONDS=$((SECONDS + PROBE_DELAY))
+    return "$result"
+}
 timeout() {
     while [[ $1 == --* ]]; do shift; done
     shift
@@ -333,8 +345,6 @@ docker() {
     elif [[ "$1" == inspect && "$*" == *"type task"* ]]; then
         printf 'manager|running|container-1\n'
     elif [[ "$1" == inspect && "$*" == *"State.Health"* ]]; then
-        local health_probe=1
-        command sleep "$PROBE_DELAY"
         printf 'health-result:%s\n' "$PROBE_HEALTH" >> "$PROBE_TRACE"
         printf 'running|%s\n' "$PROBE_HEALTH"
     else
@@ -342,11 +352,7 @@ docker() {
     fi
 }
 sleep() {
-    if [[ ${health_probe:-0} == 1 ]]; then
-        command sleep "$@"
-    else
-        SECONDS=$deadline
-    fi
+    SECONDS=$deadline
 }
 wait_healthy api 1
 '''
