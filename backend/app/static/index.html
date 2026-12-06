@@ -7,8 +7,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
   <title>AgentHub</title>
-  <link rel="stylesheet" href="/static/style.css?v=demo-tools-1">
-  <script src="/static/chat.js?v=demo-tools-1" defer></script>
+  <link rel="stylesheet" href="/static/style.css?v=account-recovery-2">
+  <script src="/static/chat.js?v=shared-account-4" defer></script>
 </head>
 <body>
   <!-- Reuse inline SVG symbols for controls without external icon fonts or image requests.
@@ -43,7 +43,16 @@
       <!-- JavaScript inserts account-scoped titles as plain text and marks the active chat.
            JavaScript 以纯文本填入当前账号的会话标题，并标记当前选中的会话。 -->
       <nav id="conversations" class="conversation-list" aria-label="Saved conversations"><p class="history-empty">A little less busywork.<br>A little more headspace.</p></nav>
-      <div class="sidebar-footer"><div class="workspace-label"><span class="workspace-dot"></span>Personal workspace</div><button id="sign-out" class="account-button"><span id="avatar" class="avatar">A</span><span class="account-copy"><strong id="account-name">Your workspace</strong><span id="account-action">Sign in to get started</span></span><svg><use href="#i-chevron"/></svg></button></div>
+      <div class="sidebar-footer">
+        <div class="workspace-label"><span class="workspace-dot"></span>Personal workspace</div>
+        <div id="account-menu" class="account-menu" role="group" aria-label="Account actions" hidden>
+          <p id="shared-account-notice" class="field-help" hidden>Shared account. Use a personal account to manage your password and recovery code.</p>
+          <button id="change-password" type="button">Change password</button>
+          <button id="manage-recovery" type="button">Recovery code</button>
+          <button id="sign-out" type="button">Log out</button>
+        </div>
+        <button id="account-toggle" class="account-button" aria-controls="account-menu" aria-expanded="false" aria-label="Sign in"><span id="avatar" class="avatar">A</span><span class="account-copy"><strong id="account-name">Your workspace</strong><span id="account-action">Sign in to get started</span></span><svg><use href="#i-chevron"/></svg></button>
+      </div>
     </aside>
     <main id="chat" class="chat">
       <!-- Mode is configured server state; job status is pushed over the conversation event stream,
@@ -81,7 +90,35 @@
   </dialog>
   <!-- Native dialog provides modal focus handling; credentials are submitted only to the same-origin API.
        原生 dialog 提供模态焦点管理；凭据仅提交给同源 API，脚本不会将其写入本地存储。 -->
-  <dialog id="login-panel" class="login-dialog" closedby="closerequest" aria-labelledby="login-title"><button id="close-login" class="icon-button dialog-close" aria-label="Close sign in"><svg><use href="#i-close"/></svg></button><svg class="login-logo"><use href="#i-logo"/></svg><h2 id="login-title">Welcome to AgentHub</h2><p class="login-description">Sign in to save your conversations<br>and pick up where you left off.</p><form id="login-form"><label for="username">Username</label><input id="username" autocomplete="username" required value="developer"><label for="password">Password</label><input id="password" type="password" autocomplete="current-password" required><p id="login-error" class="notice" role="alert" hidden></p><button id="login-submit" class="primary-button" type="submit">Continue <svg><use href="#i-chevron"/></svg></button></form><p class="login-footnote">Your team account. Your own workspace.</p></dialog>
+  <dialog id="login-panel" class="login-dialog" closedby="closerequest" aria-labelledby="login-title"><button id="close-login" class="icon-button dialog-close" aria-label="Close sign in"><svg><use href="#i-close"/></svg></button><svg class="login-logo"><use href="#i-logo"/></svg><h2 id="login-title">Welcome to AgentHub</h2><p class="login-description">Sign in to save your conversations<br>and pick up where you left off.</p><form id="login-form"><label for="username">Username</label><input id="username" autocomplete="username" required><label for="password">Password</label><input id="password" type="password" autocomplete="current-password" required><p id="login-error" class="notice" role="alert" hidden></p><button id="login-submit" class="primary-button" type="submit">Continue <svg><use href="#i-chevron"/></svg></button></form><div class="auth-links"><button id="open-register" class="text-button" type="button">Create account</button><button id="open-recover" class="text-button" type="button">Forgot password?</button></div><p class="login-footnote">Your account. Your own workspace.</p></dialog>
+  <!-- Account forms share a dialog; hidden fields are disabled so browser validation stays relevant.
+       账号表单共用弹窗，隐藏字段会被禁用，避免浏览器校验无关字段。 -->
+  <dialog id="security-panel" class="login-dialog" aria-labelledby="security-title" aria-describedby="security-description">
+    <button id="close-security" class="icon-button dialog-close" type="button" aria-label="Close account form"><svg><use href="#i-close"/></svg></button>
+    <h2 id="security-title">Create account</h2>
+    <p id="security-description" class="login-description"></p>
+    <form id="security-form">
+      <div id="security-username-field"><label for="security-username">Username</label><input id="security-username" autocomplete="username" maxlength="64" pattern="[a-zA-Z0-9][a-zA-Z0-9_.\-]{0,63}" required><p class="field-help">Letters, numbers, dots, hyphens or underscores.</p></div>
+      <div id="security-email-field"><label for="security-email">Email address</label><input id="security-email" type="email" autocomplete="email" maxlength="254" required><p class="field-help">For contact only. Password recovery uses your saved code.</p></div>
+      <div id="security-code-field"><label for="security-code">Recovery code</label><input id="security-code" autocomplete="off" spellcheck="false" maxlength="128" required></div>
+      <div id="security-current-field"><label for="security-current">Current password</label><input id="security-current" type="password" autocomplete="current-password" maxlength="1024" required></div>
+      <div id="security-password-field"><label for="security-password">New password</label><input id="security-password" type="password" autocomplete="new-password" minlength="12" maxlength="128" pattern="(?=.*[a-zA-Z])(?=.*[0-9]).{12,128}" required><p class="field-help">Use 12–128 characters, including at least one letter (A–Z or a–z) and one number (0–9).</p></div>
+      <div id="security-confirm-field"><label for="security-confirm">Confirm password</label><input id="security-confirm" type="password" autocomplete="new-password" minlength="12" maxlength="128" required></div>
+      <p id="security-error" class="notice" role="alert" hidden></p>
+      <button id="security-submit" class="primary-button" type="submit">Create account</button>
+    </form>
+    <button id="security-back" class="text-button auth-back" type="button">Back to sign in</button>
+  </dialog>
+  <dialog id="recovery-result" class="login-dialog" aria-labelledby="recovery-result-title" aria-describedby="recovery-result-description">
+    <h2 id="recovery-result-title">Save your recovery code</h2>
+    <p id="recovery-result-description" class="login-description">Keep this code in a password manager or somewhere safe. It lets you reset your password and is shown only once. Any previous code no longer works.</p>
+    <label for="saved-recovery-code">Your recovery code</label>
+    <input id="saved-recovery-code" class="recovery-value" readonly autocomplete="off" spellcheck="false">
+    <div class="auth-links"><button id="copy-recovery" class="text-button" type="button">Copy code</button><button id="download-recovery" class="text-button" type="button">Download code</button></div>
+    <p id="recovery-copy-status" class="field-help" role="status"></p>
+    <label class="saved-confirmation"><input id="recovery-saved" type="checkbox"> I have saved my recovery code</label>
+    <button id="recovery-done" class="primary-button" type="button" disabled>Continue to sign in</button>
+  </dialog>
   <dialog id="demo-panel" class="login-dialog demo-dialog" aria-labelledby="demo-title">
     <button id="demo-close" class="icon-button dialog-close" type="button" aria-label="Close Demo Tools"><svg><use href="#i-close"/></svg></button>
     <h2 id="demo-title">Demo Tools</h2>
@@ -90,14 +127,10 @@
       <button id="demo-show-generate" type="button" aria-controls="demo-generate" aria-pressed="false">Create Orders</button>
       <button id="demo-show-orders" type="button" aria-controls="demo-orders" aria-pressed="false">View Orders</button>
     </div>
-    <form id="demo-account">
-      <p class="demo-help">Create a demo account and sign in as that account.</p>
-      <label for="demo-username">Username</label>
-      <input id="demo-username" autocomplete="username" maxlength="64" required>
-      <label for="demo-password">Password</label>
-      <input id="demo-password" type="password" autocomplete="new-password" minlength="8" maxlength="1024" required>
-      <button id="demo-register" class="primary-button" type="submit">Create Account</button>
-    </form>
+    <div id="demo-account">
+      <p class="demo-help">Create an account, save your recovery code, then sign in to create demo orders.</p>
+      <button id="demo-register" class="primary-button" type="button">Create Account</button>
+    </div>
     <div id="demo-sign-in-panel" hidden>
       <p class="demo-help">Sign in to create or view your demo orders.</p>
       <button id="demo-sign-in" class="primary-button" type="button">Sign In</button>

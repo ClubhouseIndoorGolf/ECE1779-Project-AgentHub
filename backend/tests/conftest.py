@@ -33,7 +33,7 @@ def migrated_database():
 @pytest.fixture(autouse=True)
 def empty_database(migrated_database):
     with engine.begin() as connection:
-        connection.execute(text("TRUNCATE jobs, messages, conversations, users CASCADE"))
+        connection.execute(text("TRUNCATE auth_rate_limits, jobs, messages, conversations, users CASCADE"))
 
 
 # Create two accounts so ownership checks can be verified.

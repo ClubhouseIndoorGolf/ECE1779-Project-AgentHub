@@ -33,6 +33,7 @@ class User(Base):
     __tablename__ = "users"
     __table_args__ = (
         UniqueConstraint("username", name="uq_users_username"),
+        UniqueConstraint("email", name="uq_users_email"),
         CheckConstraint(
             "username = lower(btrim(username)) AND username ~ '[^[:space:]]'", name="ck_users_username"
         ),
@@ -46,6 +47,10 @@ class User(Base):
     # Optional name shown to the user.
     # 可选的显示名称。
     display_name: Mapped[str | None] = mapped_column(Text)
+    # Legacy accounts may omit email; it is contact information, not proof of ownership.
+    # 旧账号可不填邮箱；邮箱仅作联系信息，不用于证明账号归属。
+    email: Mapped[str | None] = mapped_column(Text)
+    recovery_code_hash: Mapped[str | None] = mapped_column(Text)
     # Salted hash; never a plaintext password.
     # 加盐哈希，不是明文密码。
     password_hash: Mapped[str] = mapped_column(Text)
@@ -58,6 +63,17 @@ class User(Base):
     # Last change time; application code updates it explicitly.
     # 最近修改时间，由应用显式更新。
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=text("now()"))
+
+
+class AuthRateLimit(Base):
+    """Share bounded authentication attempt counters across API replicas.
+    在 API 副本间共享有时间限制的认证尝试计数。
+    """
+
+    __tablename__ = "auth_rate_limits"
+    bucket: Mapped[str] = mapped_column(Text, primary_key=True)
+    attempts: Mapped[int] = mapped_column(Integer)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
 
 
 class AuthSession(Base):

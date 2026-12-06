@@ -17,11 +17,11 @@ HEADERS = {"X-AgentHub-Request": "1"}
 BATCH_PATH = "/demo/order-batches"
 
 
-def test_registration_signs_in_once_and_keeps_privileged_names_reserved(monkeypatch):
+def test_registration_then_login_keeps_privileged_names_reserved(monkeypatch):
     monkeypatch.setenv("BOOTSTRAP_USERNAME", "future-bootstrap")
     monkeypatch.setenv("ORDER_ADMIN_USERNAME", "future-admin")
     with TestClient(app, base_url="https://testserver") as browser:
-        payload = {"username": " Demo.User ", "password": "demo-test-password"}
+        payload = {"username": " Demo.User ", "email": "demo@example.com", "password": "demo-test-password1"}
         assert browser.post("/auth/register", json=payload).status_code == 403
         for name in ("future-bootstrap", "Future-Admin"):
             reserved = browser.post("/auth/register", json={**payload, "username": name}, headers=HEADERS)
@@ -31,14 +31,21 @@ def test_registration_signs_in_once_and_keeps_privileged_names_reserved(monkeypa
         assert "HttpOnly" in response.headers["set-cookie"]
         assert "Secure" in response.headers["set-cookie"]
         assert response.json()["username"] == "demo.user"
-        assert set(response.json()) == {"id", "username", "display_name"}
-        assert browser.get("/me").json() == response.json()
+        assert set(response.json()) == {"username", "recovery_code"}
+        assert browser.get("/me").status_code == 401
+        signed_in = browser.post(
+            "/auth/login",
+            json={"username": payload["username"], "password": payload["password"]},
+            headers=HEADERS,
+        )
+        assert signed_in.status_code == 200
+        assert browser.get("/me").json() == signed_in.json()
         assert browser.get("/orders").json() == {"orders": [], "next_before": None}
 
         duplicate = browser.post("/auth/register", json=payload, headers=HEADERS)
         assert duplicate.status_code == 409
         assert "set-cookie" not in duplicate.headers
-        assert browser.get("/me").json() == response.json()
+        assert browser.get("/me").json() == signed_in.json()
         assert (
             browser.post(
                 "/orders", json={"order_id": 9, "assigned_username": "demo.user"}, headers=HEADERS

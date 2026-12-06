@@ -9,6 +9,8 @@ from uuid import UUID
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response
 from fastapi.concurrency import run_in_threadpool
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import func, select, text
@@ -16,6 +18,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from app.account_recovery import router as recovery_router
 from app.auth import router as auth_router
 from app.db import SessionLocal, engine, get_session
 from app.demo_orders import generate_demo_orders
@@ -81,14 +84,27 @@ from app.schemas import (
     ProposalDecisionOut,
     SubmissionOut,
 )
-from app.security import current_user, require_order_admin, session_user
+from app.security import account_identity, current_user, require_order_admin, session_user
 
 app = FastAPI(
     title="AgentHub Backend", version="0.2.0", description="Durable chat jobs with optional model replies."
 )
 app.mount("/static", StaticFiles(directory=Path(__file__).parent / "static"), name="static")
 app.include_router(auth_router)
+app.include_router(recovery_router)
 log = logging.getLogger(__name__)
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_error(request: Request, exc: RequestValidationError):
+    if request.url.path.startswith("/auth/"):
+        # Never echo secrets or validator context from rejected authentication payloads.
+        # 认证输入被拒绝时，绝不回显秘密或验证器上下文。
+        errors = [{key: error[key] for key in ("type", "loc", "msg")} for error in exc.errors()]
+        return JSONResponse(
+            status_code=422, content={"detail": errors}, headers={"Cache-Control": "no-store"}
+        )
+    return await request_validation_exception_handler(request, exc)
 
 
 class ConflictError(Exception):
@@ -144,7 +160,7 @@ def me(response: Response, user: User = Depends(current_user)):
     仅返回已验证账号的公开身份字段，不包含密码哈希或其他认证信息。
     """
     response.headers["Cache-Control"] = "no-store"
-    return {"id": user.id, "username": user.username, "display_name": user.display_name}
+    return account_identity(user)
 
 
 @app.post(

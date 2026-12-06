@@ -103,7 +103,11 @@ AgentHub runs in the browser at the [live URL](#deployment-information). Each em
 **Sign in in one of two ways:**
 
 - Click **Sign in to get started** and use the grader account: username `developer`, password `AgentHub-ApproveFlow#27!R8v3N6q`. Then click **Continue**.
-- Or click **Demo Tools** in the top-right corner, enter a username and a password of at least 8 characters under **Create Account**, and click **Create Account**. You are signed in automatically.
+- Or choose **Create account** from the sign-in dialog or **Demo Tools**. Enter a username, email address and a 12–128 character password containing at least one letter and one number. Save the recovery code shown once, then continue to sign in. No email is sent.
+
+Use the lower-left account menu to change your password, replace your recovery code or log out. **Forgot password?** accepts your saved recovery code and issues a replacement after resetting the password. Existing passwords remain valid. See [account recovery](docs/BROWSER_SESSIONS.md) for details.
+
+The shared grader account's credentials are managed by the operator: its menu offers logout, and self-service password changes and recovery are disabled. Create a personal account to use those features.
 
 After you sign in, the header shows **Live updates** while the browser is connected.
 

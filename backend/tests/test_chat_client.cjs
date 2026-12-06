@@ -11,6 +11,171 @@ const vm = require("node:vm");
 
 const source = fs.readFileSync(path.join(__dirname, "../app/static/chat.js"), "utf8");
 
+test("the account button opens settings while logout remains an explicit action", async () => {
+  const client = createClient(async () => { throw new Error("No network needed"); });
+  client.run("activateAccount({id:'alice-id',username:'alice'}); closeAccountMenu()");
+  client.element("account-toggle").listeners.get("click")();
+  assert.equal(client.element("account-menu").hidden, false);
+  assert.equal(client.run("accountId"), "alice-id");
+  client.element("manage-recovery").listeners.get("click")();
+  assert.equal(client.element("security-panel").open, true);
+  assert.equal(client.element("security-current").disabled, false);
+  assert.equal(client.element("security-password").disabled, true);
+});
+
+test("the shared account hides credential actions while retaining logout and personal-account controls", async () => {
+  const client = createClient(async url => {
+    assert.equal(url, "/auth/logout");
+    return response({});
+  });
+  client.run("activateAccount({id:'shared-id',username:'grader',can_manage_credentials:false}); closeAccountMenu()");
+  client.element("account-toggle").listeners.get("click")();
+  assert.equal(client.element("change-password").hidden, true);
+  assert.equal(client.element("manage-recovery").hidden, true);
+  assert.equal(client.element("shared-account-notice").hidden, false);
+  client.run("openSecurity('change'); openSecurity('code')");
+  assert.notEqual(client.element("security-panel").open, true);
+  assert.match(client.element("notice").textContent, /shared account.*operator/);
+  await client.element("sign-out").listeners.get("click")();
+  assert.equal(client.run("authorization"), null);
+  client.run("activateAccount({id:'personal-id',username:'personal',can_manage_credentials:true})");
+  assert.equal(client.element("change-password").hidden, false);
+  assert.equal(client.element("manage-recovery").hidden, false);
+  assert.equal(client.element("shared-account-notice").hidden, true);
+  client.run("openSecurity('change')");
+  assert.equal(client.element("security-panel").open, true);
+});
+
+for (const mode of ["change", "code"]) {
+  test(`expired ${mode} session without a conversation returns to sign-in and preserves drafts`, async () => {
+    const client = createClient(async url => {
+      if (url === "/auth/login") return response({id:"alice-id",username:"alice"});
+      if (url === "/conversations") return response([]);
+      return {ok:false,status:401};
+    });
+    client.run(`activateAccount({id:'alice-id',username:'alice'}); drafts.set('saved-chat',{content:'Keep me'}); openSecurity('${mode}')`);
+    client.element("message").value = "Unsent message";
+    client.element("security-current").value = "old password";
+    client.element("security-password").value = "new password1";
+    client.element("security-confirm").value = "new password1";
+    await client.element("security-form").listeners.get("submit")({preventDefault(){}});
+    assert.equal(client.run("authorization"), null);
+    assert.equal(client.run("stream"), null);
+    assert.equal(client.run("conversation"), null);
+    assert.equal(client.element("security-panel").open, false);
+    assert.equal(client.element("security-current").value, "");
+    assert.equal(client.element("login-panel").open, true);
+    assert.equal(client.run("drafts.get('saved-chat').content"), "Keep me");
+    assert.equal(client.element("message").value, "Unsent message");
+    client.element("login-panel").close();
+    client.element("account-toggle").listeners.get("click")();
+    assert.equal(client.element("login-panel").open, true);
+    assert.equal(client.element("account-menu").hidden, true);
+    await client.element("login-form").listeners.get("submit")({preventDefault(){}});
+    assert.equal(client.run("authorization.id"), "alice-id");
+    assert.equal(client.run("drafts.get('saved-chat').content"), "Keep me");
+  });
+}
+
+test("registration shows the code once and requires saving it before normal sign-in", async () => {
+  const seen = [];
+  const client = createClient(async (url, options) => {
+    seen.push([url, JSON.parse(options.body)]);
+    return response({username:"new-user",recovery_code:"SECRET-RECOVERY-CODE"});
+  }, {localStorage:{getItem(){},setItem(){throw new Error("Secrets must not be stored");}}});
+  client.element("open-register").listeners.get("click")();
+  client.element("security-username").value = "new-user";
+  client.element("security-email").value = "new@example.com";
+  client.element("security-password").value = "a long new password1";
+  client.element("security-confirm").value = "a long new password1";
+  await client.element("security-form").listeners.get("submit")({preventDefault(){}});
+  assert.equal(seen[0][0], "/auth/register");
+  assert.equal(seen[0][1].email, "new@example.com");
+  assert.equal(client.run("authorization"), null);
+  assert.equal(client.element("recovery-result").open, true);
+  assert.equal(client.element("saved-recovery-code").value, "SECRET-RECOVERY-CODE");
+  assert.equal(client.element("security-password").value, "");
+  client.element("recovery-done").listeners.get("click")();
+  assert.equal(client.element("recovery-result").open, true);
+  client.element("recovery-saved").checked = true;
+  client.element("recovery-saved").listeners.get("change")();
+  client.element("recovery-done").listeners.get("click")();
+  assert.equal(client.element("saved-recovery-code").value, "");
+  assert.equal(client.element("login-panel").open, true);
+  assert.equal(client.element("username").value, "new-user");
+});
+
+for (const mode of ["register", "recover", "change"]) {
+  test(`${mode} rejects new passwords missing letters or numbers before submission`, async () => {
+    const client = createClient(async () => { throw new Error("Invalid passwords must not be sent"); });
+    client.run(`activateAccount({id:'alice-id',username:'alice'}); openSecurity('${mode}')`);
+    for (const password of ["abcdefghijkl", "ABCDEFGHIJKL", "123456789012"]) {
+      client.element("security-password").value = password;
+      client.element("security-confirm").value = password;
+      await client.element("security-form").listeners.get("submit")({preventDefault(){}});
+      assert.match(client.element("security-error").textContent, /at least one letter.*one number/);
+      assert.equal(client.run("accountId"), "alice-id");
+    }
+  });
+}
+
+test("mismatched passwords never submit and recovery errors do not expose a new code", async () => {
+  let requests = 0;
+  const client = createClient(async () => { requests++; return {ok:false,status:400}; });
+  client.run("openSecurity('recover')");
+  client.element("security-password").value = "a long new password1";
+  client.element("security-confirm").value = "different password";
+  const submit = client.element("security-form").listeners.get("submit");
+  await submit({preventDefault(){}});
+  assert.equal(requests, 0);
+  assert.match(client.element("security-error").textContent, /do not match/);
+  client.element("security-confirm").value = "a long new password1";
+  client.element("security-code").value = "incorrect";
+  await submit({preventDefault(){}});
+  assert.equal(requests, 1);
+  assert.match(client.element("security-error").textContent, /Username or recovery code is incorrect/);
+  assert.equal(client.element("saved-recovery-code").value, "");
+  assert.equal(client.element("security-code").value, "");
+});
+
+test("changing a password fences pending restoration and clears the former account workspace", async () => {
+  let finishRestore;
+  const client = createClient(async (url, options) => {
+    if (url === "/me") return new Promise(resolve => {finishRestore=resolve;});
+    assert.equal(url, "/auth/change-password");
+    assert.equal(options.headers["X-AgentHub-Account"], "alice-id");
+    return response({username:"alice",recovery_code:"REPLACEMENT"});
+  }, {sessionFetch:true});
+  client.run("activateAccount({id:'alice-id',username:'alice'}); drafts.set('a',{content:'private'}); openSecurity('change')");
+  client.element("security-current").value = "old password";
+  client.element("security-password").value = "a long new password1";
+  client.element("security-confirm").value = "a long new password1";
+  await client.element("security-form").listeners.get("submit")({preventDefault(){}});
+  finishRestore(response({id:"alice-id",username:"alice"}));
+  await new Promise(resolve => setTimeout(resolve, 20));
+  assert.equal(client.run("accountId"), null);
+  assert.equal(client.run("drafts.size"), 0);
+  assert.equal(client.element("saved-recovery-code").value, "REPLACEMENT");
+});
+
+test("replacing a recovery code keeps the session and failed password changes preserve drafts", async () => {
+  let status = 400;
+  const client = createClient(async () => status === 400 ? {ok:false,status} : response({username:"alice",recovery_code:"NEW-CODE"}));
+  client.run("activateAccount({id:'alice-id',username:'alice'}); drafts.set('a',{content:'private'}); openSecurity('code')");
+  client.element("security-current").value = "wrong password";
+  const submit = client.element("security-form").listeners.get("submit");
+  await submit({preventDefault(){}});
+  assert.equal(client.run("accountId"), "alice-id");
+  assert.equal(client.run("drafts.size"), 1);
+  assert.match(client.element("security-error").textContent, /Current password is incorrect/);
+  status = 200;
+  client.element("security-current").value = "correct password";
+  await submit({preventDefault(){}});
+  assert.equal(client.run("accountId"), "alice-id");
+  assert.equal(client.run("drafts.size"), 1);
+  assert.equal(client.element("recovery-done").textContent, "Done");
+});
+
 
 test("a refreshed page restores the HTTP-only session without storing credentials", async () => {
   const requests = [];
@@ -90,7 +255,10 @@ test("Demo Tools supports registration, batch retries, and order lists in Model 
   const client = createClient(async (url, options) => {
     if (options.method === "POST") writes.push(url);
     if (url === "/auth/register") {
-      assert.deepEqual(JSON.parse(options.body), { username: "guest", password: "test-password" });
+      assert.deepEqual(JSON.parse(options.body), { username: "guest", email: "guest@example.com", password: "test-password1" });
+      return response({ username: "guest", recovery_code: "SAVED-SECRET" });
+    }
+    if (url === "/auth/login") {
       return response({ id: "guest-id", username: "guest" });
     }
     assert.equal(options.headers["X-AgentHub-Account"], "guest-id");
@@ -114,10 +282,22 @@ test("Demo Tools supports registration, batch retries, and order lists in Model 
   await click("demo-tools");
   assert.equal(client.element("demo-panel").open, true);
   assert.equal(client.element("demo-account").hidden, false);
-  client.element("demo-username").value = "guest";
-  client.element("demo-password").value = "test-password";
-  await submit("demo-account");
-  assert.equal(client.element("demo-password").value, "");
+  await click("demo-register");
+  assert.equal(client.element("demo-panel").open, false);
+  assert.equal(client.element("security-panel").open, true);
+  client.element("security-username").value = "guest";
+  client.element("security-email").value = "guest@example.com";
+  client.element("security-password").value = "test-password1";
+  client.element("security-confirm").value = "test-password1";
+  await submit("security-form");
+  assert.equal(client.element("security-password").value, "");
+  assert.equal(client.element("recovery-result").open, true);
+  client.element("recovery-saved").checked = true;
+  await click("recovery-done");
+  client.element("password").value = "test-password1";
+  await submit("login-form");
+  await click("demo-tools");
+  await click("demo-show-generate");
   assert.equal(client.element("demo-generate").hidden, false);
   client.element("demo-count").value = "10";
   await submit("demo-generate");
@@ -135,7 +315,7 @@ test("Demo Tools supports registration, batch retries, and order lists in Model 
   client.element("demo-order-list").children[0].children[2].listeners.get("click")();
   assert.equal(client.element("demo-panel").open, false);
   assert.equal(client.element("message").value, "Prepare a refund for ticket 100005");
-  assert.deepEqual(writes, ["/auth/register", "/demo/order-batches", "/demo/order-batches"]);
+  assert.deepEqual(writes, ["/auth/register", "/auth/login", "/demo/order-batches", "/demo/order-batches"]);
 });
 
 test("a late order list cannot expose a previous account's orders", async () => {

@@ -2,6 +2,7 @@
 # 使用 HTTP Basic 和加盐密码哈希验证开发账号。
 
 import base64
+import binascii
 import hashlib
 import os
 import re
@@ -9,6 +10,7 @@ import secrets
 
 from fastapi import Depends, HTTPException, Request
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
+from fastapi.security.utils import get_authorization_scheme_param
 from sqlalchemy import func, select
 
 from app.db import SessionLocal
@@ -16,6 +18,22 @@ from app.models import AuthSession, User
 
 SESSION_COOKIE = "agenthub_session"
 SESSION_SECONDS = 24 * 60 * 60
+
+
+def can_manage_credentials(user: User) -> bool:
+    # The bootstrap login is shared with graders; only operators may reset its credentials.
+    # 初始化账号与评分人员共享，只有运维人员可以重置其凭据。
+    shared = os.getenv("BOOTSTRAP_USERNAME", "developer").strip().lower() or "developer"
+    return user.username.strip().lower() != shared
+
+
+def account_identity(user: User) -> dict:
+    return {
+        "id": user.id,
+        "username": user.username,
+        "display_name": user.display_name,
+        "can_manage_credentials": can_manage_credentials(user),
+    }
 
 
 def validate_account_credentials(username: str, password: str) -> str:
@@ -36,9 +54,18 @@ class QuietHTTPBasic(HTTPBasic):
     """
 
     async def __call__(self, request: Request) -> HTTPBasicCredentials | None:
+        scheme, encoded = get_authorization_scheme_param(request.headers.get("Authorization"))
+        if scheme.lower() != "basic":
+            return None
         try:
-            return await super().__call__(request)
-        except HTTPException:
+            # Match JSON login's UTF-8 passwords, including existing Unicode credentials.
+            # 与 JSON 登录的 UTF-8 密码保持一致，包括已有 Unicode 凭据。
+            decoded = base64.b64decode(encoded, validate=True).decode("utf-8")
+            username, separator, password = decoded.partition(":")
+            if not separator:
+                raise ValueError("Missing credential separator")
+            return HTTPBasicCredentials(username=username, password=password)
+        except (ValueError, UnicodeError, binascii.Error):
             raise HTTPException(401, "Invalid credentials") from None
 
 
