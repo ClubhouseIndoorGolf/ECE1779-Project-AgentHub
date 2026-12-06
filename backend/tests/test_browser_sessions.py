@@ -52,7 +52,18 @@ def test_cloud_sets_secure_cookie_even_behind_tls_proxy(client, monkeypatch):
     assert "; Secure" in response.headers["set-cookie"]
 
 
-@pytest.mark.parametrize("header", [None, "Basic invalid!", "Bearer invalid", "Basic YWxpY2U6d3Jvbmc="])
+@pytest.mark.parametrize(
+    "header",
+    [
+        None,
+        "Basic invalid!",
+        "Bearer invalid",
+        "Basic YWxpY2U6d3Jvbmc=",
+        "Basic YWxpY2U=",
+        "Basic YWxpY2U6/w==",
+        "Basic YWxpY2U6d3Jvbmc=!!",
+    ],
+)
 def test_auth_failures_never_trigger_browser_basic_popup(client, header):
     client.auth = None
     response = client.get("/me", headers={} if header is None else {"Authorization": header})

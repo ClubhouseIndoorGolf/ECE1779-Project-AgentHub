@@ -29,6 +29,7 @@ def save_user(username: str, password: str, *, bootstrap=False, reset=False):
             if not reset:
                 raise ValueError("User already exists; use set-password to change its password")
             user.password_hash = hash_password(password)
+            user.recovery_code_hash = None
             user.updated_at = func.clock_timestamp()
         elif reset:
             raise ValueError("User does not exist")

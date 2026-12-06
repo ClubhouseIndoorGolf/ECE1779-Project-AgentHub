@@ -47,6 +47,10 @@ provider_update_args() {
   update_args+=(--env-add "REPLY_MODE=${REPLY_MODE:-fixed}")
   if [[ $role == api ]]; then
     update_args+=(--env-add SESSION_COOKIE_SECURE=true)
+    # Apply proxy trust to existing services as well as fresh stack deployments.
+    # 对已有服务和新建 stack 都应用代理信任设置。
+    update_args+=(--env-add "FORWARDED_ALLOW_IPS=${FORWARDED_ALLOW_IPS:-127.0.0.1,10.0.0.0/24}")
+    update_args+=(--env-add "BOOTSTRAP_USERNAME=${BOOTSTRAP_USERNAME:-developer}")
     return
   fi
   command='export PGPASSWORD="$(cat /run/secrets/db_password)"; test -n "$PGPASSWORD"; '
@@ -153,6 +157,7 @@ delivery_main() {
   umask 077
   exec 9>>"$DEPLOY_LOCK_PATH"
   flock -n 9 || fail 'Another backup or deployment holds the manager lock'
+  require_ingress_proxy_trust
   rollout "$action" "/var/lib/agenthub-delivery/$STACK.release"
 }
 
