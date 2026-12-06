@@ -20,7 +20,7 @@ Video: TODO
 | --- | --- | --- |
 | Jinxi Hu | 1013561405 | jinxi.hu@mail.utoronto.ca |
 | Shawn Chen | TODO | TODO |
-| Chengxi Xiong | TODO | TODO |
+| Chengxi Xiong | 1013879554 | chengxi.xiong@mail.utoronto.ca |
 | Yuzhe Zou | 1013145972 | yuzhe.zou@mail.utoronto.ca |
 
 ## Motivation
@@ -96,15 +96,47 @@ Staff can revisit, rename, pin or delete conversations. Message submissions carr
 
 ## User Guide
 
-> **TODO:** Walk through each feature from a user's point of view, with screenshots stored in `docs/images/` (relative paths so they render on GitHub). Suggested flow:
->
-> 1. Sign in.
-> 2. Start a conversation and send a message.
-> 3. Ask whether an order can be refunded and read the result.
-> 4. Review a refund proposal and approve or reject it.
-> 5. Reload or reconnect and see saved history and live progress.
-> 6. Manage conversations (rename, pin, delete).
-> 7. Administrator: record an order for an employee.
+AgentHub runs in the browser at the [live URL](#deployment-information). Each employee signs in with their own account and sees only their own conversations, tickets and orders. In the deployed system the assistant uses OpenAI, so requests can be phrased naturally. In local fixed mode, use the exact example sentences shown below.
+
+### Sign in
+
+1. Open the site and click **Sign in to get started**.
+2. Enter your username and password, then click **Continue**.
+3. Your saved chats appear in the sidebar under **Your chats**. The header shows **Live updates** while the browser is connected.
+
+### Start a conversation
+
+1. Click **New chat** and type a message in the box labelled *Ask AgentHub anything…*.
+2. Press Enter or click the send button. While the assistant works, the chat shows **Working on it** and the steps it takes, such as looking up a ticket.
+
+### Check a ticket or order
+
+Ask about a ticket or order, for example `Look up ticket 391` or `Can order 1002 be refunded?`. The reply states whether the order is eligible. If it is not eligible, the reply gives the reason, for example that the refund window has expired. Tickets that belong to another employee are reported as not found.
+
+### Review and approve a refund
+
+1. Ask the assistant to prepare a refund, for example `Prepare a refund for ticket 391`.
+2. A **Refund proposal** card appears with the ticket, order, simulated refund amount and **Proposed customer reply**. Its status is **Waiting for approval**, and it shows when the approval window ends.
+3. Click **Approve** to run the refund, or **Reject** to close the proposal without any change.
+4. After approval the status changes to **Queued for execution**, then **Applying simulated refund**, then **Completed**. You do not need to refresh. Any other window showing the same chat updates at the same time.
+
+If the order changes before the refund runs, or the approval window expires, the card shows **No longer valid** and no refund is applied.
+
+### View refund details
+
+Click **Details** on a refund proposal card, or **Refund details** below a refund reply. The **Refund details** dialog shows the eligibility result, your decision and the amount actually applied. For a proposal that is no longer valid, it shows the recorded reason.
+
+### Reconnect and return later
+
+You can close the tab, refresh, or lose the network connection while a task is running. The work continues on the server. When the connection drops, the header shows **Reconnecting…**. When you return, the browser catches up on updates it missed and shows each result once.
+
+### Manage conversations
+
+Use **Search chats** to find a conversation. Open the chat actions menu to **Rename**, **Pin** or **Unpin**, or **Delete** a chat. Pinned chats stay at the top of the list.
+
+### Record an order (administrator)
+
+The configured administrator account can record an order for an employee through the API at `/docs` (`POST /orders`). The browser interface does not include this function. See the [developer guide](docs/DEVELOPER_GUIDE.md#record-an-order) for the request format.
 
 ## Development Guide
 
@@ -178,7 +210,7 @@ Yuzhe used Codex to investigate a Swarm deployment that reported a worker error 
 | --- | --- | --- |
 | Jinxi Hu | Backend APIs and access control, PostgreSQL storage and job queue, refund approvals and order intake, server-side SSE, and integration testing. | Chat API and durable job queue ([initial implementation](https://github.com/RavenHu001/ECE1779-Project-AgentHub/commit/405365f)). Refund eligibility, approval, and saved outcomes ([#3](https://github.com/RavenHu001/ECE1779-Project-AgentHub/pull/3), [#4](https://github.com/RavenHu001/ECE1779-Project-AgentHub/pull/4), [#8](https://github.com/RavenHu001/ECE1779-Project-AgentHub/pull/8), [#15](https://github.com/RavenHu001/ECE1779-Project-AgentHub/pull/15)). Ordered SSE replay across API replicas ([#7](https://github.com/RavenHu001/ECE1779-Project-AgentHub/pull/7)). Request validation, conflict codes, and idempotent order intake ([#12](https://github.com/RavenHu001/ECE1779-Project-AgentHub/pull/12), [#20](https://github.com/RavenHu001/ECE1779-Project-AgentHub/pull/20)). Worker and browser regression fixes ([#1](https://github.com/RavenHu001/ECE1779-Project-AgentHub/pull/1), [#6](https://github.com/RavenHu001/ECE1779-Project-AgentHub/pull/6), [#9](https://github.com/RavenHu001/ECE1779-Project-AgentHub/pull/9), [#10](https://github.com/RavenHu001/ECE1779-Project-AgentHub/pull/10)). |
 | Shawn Chen | Agent execution | TODO |
-| Chengxi Xiong | Chat, task progress, history, approvals, and live updates | Connected the chat UI to SSE and handled reconnection, replay, and duplicate events ([#6](https://github.com/RavenHu001/ECE1779-Project-AgentHub/pull/6), [#10](https://github.com/RavenHu001/ECE1779-Project-AgentHub/pull/10)). Added a refund details view and showed the saved reason when a proposal became invalid ([#10](https://github.com/RavenHu001/ECE1779-Project-AgentHub/pull/10), [#16](https://github.com/RavenHu001/ECE1779-Project-AgentHub/pull/16)). Added [browser client tests](backend/tests/test_chat_client.cjs) for expired sessions, late responses after switching chats, and refund details. |
+| Chengxi Xiong | Browser live updates, refund details, and browser tests | Connected the chat to SSE so progress and approval results appear without refreshing, resuming from the last saved event after a disconnect and ignoring duplicate or stale updates ([#6](https://github.com/RavenHu001/ECE1779-Project-AgentHub/pull/6), [#10](https://github.com/RavenHu001/ECE1779-Project-AgentHub/pull/10)). Built the refund details view, which shows the eligibility reasons, refund steps, applied amount, or why a proposal became invalid ([#10](https://github.com/RavenHu001/ECE1779-Project-AgentHub/pull/10), [#16](https://github.com/RavenHu001/ECE1779-Project-AgentHub/pull/16), [#24](https://github.com/RavenHu001/ECE1779-Project-AgentHub/pull/24)). Added [browser client tests](backend/tests/test_chat_client.cjs) for expired sessions, late responses after switching chats, and refund details. |
 | Yuzhe Zou | DigitalOcean deployment, storage, monitoring and release automation | Deployed the two-node Swarm with persistent PostgreSQL storage and fixed per-replica health checks. Added HTTPS, scheduled backups to private Spaces, verified an isolated database restore, and exercised a service update and rollback. Automated delivery after successful main-branch CI with an independent PR review gate. [Swarm setup (#5)](https://github.com/RavenHu001/ECE1779-Project-AgentHub/pull/5), [health checks (#11)](https://github.com/RavenHu001/ECE1779-Project-AgentHub/pull/11), [cloud operations (#13)](https://github.com/RavenHu001/ECE1779-Project-AgentHub/pull/13), [delivery workflow (#19)](https://github.com/RavenHu001/ECE1779-Project-AgentHub/pull/19), [cloud test results](docs/CLOUD_TEST_REPORT.md) |
 
 ## Lessons Learned and Concluding Remarks

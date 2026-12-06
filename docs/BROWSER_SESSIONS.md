@@ -3,7 +3,10 @@
 ## Registration and password recovery
 
 The sign-in dialog offers **Create account** and **Forgot password?**. Registration
-requires a unique username, email address and a 12–128 character password. Email
+requires a unique username, email address and a 12–128 character password with at
+least one letter (`A–Z` or `a–z`) and one number (`0–9`). This policy applies to new
+web registrations, password changes and recovery resets. Existing passwords and
+normal sign-in remain valid without changing the stored credentials. Email
 syntax is checked, but mailbox ownership is not verified and no email is sent.
 Every new account has the ordinary capabilities of the bootstrap account while
 conversations, orders and tickets remain scoped to their owner. The separately
@@ -30,7 +33,13 @@ requires privately updating `BOOTSTRAP_PASSWORD` in `.env` before smoke checks.
 
 Migration `0011_account_recovery` adds nullable email/recovery fields and a shared
 PostgreSQL throttle table. Existing credentials, browser sessions and business
-records are preserved. Registration allows 10 attempts per client address per hour;
+records are preserved. Migration `0012_merge_accounts_demo` joins this migration
+with `0011_demo_order_batches`; either previously deployed branch can upgrade to
+the same head without changing already-applied migrations or removing data.
+Demo Tools' **Create Account** opens the same registration and recovery-code flow;
+its order generation, listing, refund shortcuts and ownership checks are preserved.
+Configured bootstrap and order-administrator names remain reserved.
+Registration allows 10 attempts per client address per hour;
 recovery allows 30 per address and 10 per username per 15 minutes. Password/code
 changes allow 10 attempts per account per 15 minutes. Counters are atomic across
 API replicas and failures count; expired counters are removed on subsequent attempts.

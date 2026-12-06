@@ -32,8 +32,8 @@ test("registration shows the code once and requires saving it before normal sign
   client.element("open-register").listeners.get("click")();
   client.element("security-username").value = "new-user";
   client.element("security-email").value = "new@example.com";
-  client.element("security-password").value = "a long new password";
-  client.element("security-confirm").value = "a long new password";
+  client.element("security-password").value = "a long new password1";
+  client.element("security-confirm").value = "a long new password1";
   await client.element("security-form").listeners.get("submit")({preventDefault(){}});
   assert.equal(seen[0][0], "/auth/register");
   assert.equal(seen[0][1].email, "new@example.com");
@@ -51,17 +51,31 @@ test("registration shows the code once and requires saving it before normal sign
   assert.equal(client.element("username").value, "new-user");
 });
 
+for (const mode of ["register", "recover", "change"]) {
+  test(`${mode} rejects new passwords missing letters or numbers before submission`, async () => {
+    const client = createClient(async () => { throw new Error("Invalid passwords must not be sent"); });
+    client.run(`activateAccount({id:'alice-id',username:'alice'}); openSecurity('${mode}')`);
+    for (const password of ["abcdefghijkl", "ABCDEFGHIJKL", "123456789012"]) {
+      client.element("security-password").value = password;
+      client.element("security-confirm").value = password;
+      await client.element("security-form").listeners.get("submit")({preventDefault(){}});
+      assert.match(client.element("security-error").textContent, /at least one letter.*one number/);
+      assert.equal(client.run("accountId"), "alice-id");
+    }
+  });
+}
+
 test("mismatched passwords never submit and recovery errors do not expose a new code", async () => {
   let requests = 0;
   const client = createClient(async () => { requests++; return {ok:false,status:400}; });
   client.run("openSecurity('recover')");
-  client.element("security-password").value = "a long new password";
+  client.element("security-password").value = "a long new password1";
   client.element("security-confirm").value = "different password";
   const submit = client.element("security-form").listeners.get("submit");
   await submit({preventDefault(){}});
   assert.equal(requests, 0);
   assert.match(client.element("security-error").textContent, /do not match/);
-  client.element("security-confirm").value = "a long new password";
+  client.element("security-confirm").value = "a long new password1";
   client.element("security-code").value = "incorrect";
   await submit({preventDefault(){}});
   assert.equal(requests, 1);
@@ -80,8 +94,8 @@ test("changing a password fences pending restoration and clears the former accou
   }, {sessionFetch:true});
   client.run("activateAccount({id:'alice-id',username:'alice'}); drafts.set('a',{content:'private'}); openSecurity('change')");
   client.element("security-current").value = "old password";
-  client.element("security-password").value = "a long new password";
-  client.element("security-confirm").value = "a long new password";
+  client.element("security-password").value = "a long new password1";
+  client.element("security-confirm").value = "a long new password1";
   await client.element("security-form").listeners.get("submit")({preventDefault(){}});
   finishRestore(response({id:"alice-id",username:"alice"}));
   await new Promise(resolve => setTimeout(resolve, 20));
@@ -174,6 +188,99 @@ test("login sends the password once and subsequent requests use the cookie accou
   assert.equal(seen[0][1].headers["X-AgentHub-Request"], "1");
   assert.equal(seen[1][1].headers["X-AgentHub-Account"], "alice-id");
   assert.equal(client.element("password").value, "");
+});
+
+test("Demo Tools supports registration, batch retries, and order lists in Model chat", async () => {
+  const keys = [];
+  const writes = [];
+  const order = {
+    order_id: "9223372036854775807", payment_status: "PAID", fulfillment_status: "DELIVERED",
+    paid_total_minor: "12999", currency: "CAD", delivered_at: "2026-11-30T00:00:00Z",
+    ticket_id: "100005", refunded: false,
+  };
+  const client = createClient(async (url, options) => {
+    if (options.method === "POST") writes.push(url);
+    if (url === "/auth/register") {
+      assert.deepEqual(JSON.parse(options.body), { username: "guest", email: "guest@example.com", password: "test-password1" });
+      return response({ username: "guest", recovery_code: "SAVED-SECRET" });
+    }
+    if (url === "/auth/login") {
+      return response({ id: "guest-id", username: "guest" });
+    }
+    assert.equal(options.headers["X-AgentHub-Account"], "guest-id");
+    if (url === "/conversations") return response([]);
+    if (url === "/demo/order-batches") {
+      const batch = JSON.parse(options.body);
+      assert.equal(batch.count, 10);
+      keys.push(batch.submission_key);
+      if (keys.length === 1) return { ok: false, status: 503 };
+      return response({ order_ids: [order.order_id], ticket_id: order.ticket_id });
+    }
+    if (url === "/orders") return response({ orders: [order], next_before: order.order_id });
+    if (url === "/orders?before=" + order.order_id) {
+      return response({ orders: [{ ...order, order_id: "42", ticket_id: null }], next_before: null });
+    }
+    throw new Error(url);
+  }, { replyMode: "openai" });
+  const click = id => client.element(id).listeners.get("click")();
+  const submit = id => client.element(id).listeners.get("submit")({ preventDefault() {} });
+  await until(() => client.element("mode").textContent === "Model chat");
+  await click("demo-tools");
+  assert.equal(client.element("demo-panel").open, true);
+  assert.equal(client.element("demo-account").hidden, false);
+  await click("demo-register");
+  assert.equal(client.element("demo-panel").open, false);
+  assert.equal(client.element("security-panel").open, true);
+  client.element("security-username").value = "guest";
+  client.element("security-email").value = "guest@example.com";
+  client.element("security-password").value = "test-password1";
+  client.element("security-confirm").value = "test-password1";
+  await submit("security-form");
+  assert.equal(client.element("security-password").value, "");
+  assert.equal(client.element("recovery-result").open, true);
+  client.element("recovery-saved").checked = true;
+  await click("recovery-done");
+  client.element("password").value = "test-password1";
+  await submit("login-form");
+  await click("demo-tools");
+  await click("demo-show-generate");
+  assert.equal(client.element("demo-generate").hidden, false);
+  client.element("demo-count").value = "10";
+  await submit("demo-generate");
+  assert.match(client.element("demo-error").textContent, /Retry with the same quantity/);
+  await submit("demo-generate");
+  assert.equal(keys[0], keys[1]);
+  assert.equal(client.element("demo-created-ids").value, order.order_id);
+
+  await click("demo-show-orders");
+  assert.equal(client.element("demo-panel").open, true);
+  assert.match(visibleText(client.element("demo-order-list")), /9223372036854775807.*CAD 129\.99/);
+  await click("demo-next-orders");
+  assert.match(visibleText(client.element("demo-order-list")), /Order 42/);
+  assert.equal(client.element("demo-next-orders").hidden, true);
+  client.element("demo-order-list").children[0].children[2].listeners.get("click")();
+  assert.equal(client.element("demo-panel").open, false);
+  assert.equal(client.element("message").value, "Prepare a refund for ticket 100005");
+  assert.deepEqual(writes, ["/auth/register", "/auth/login", "/demo/order-batches", "/demo/order-batches"]);
+});
+
+test("a late order list cannot expose a previous account's orders", async () => {
+  let finish;
+  const client = createClient(async (url, options) => {
+    if (url !== "/orders") throw new Error(url);
+    if (options.headers["X-AgentHub-Account"] === "alice-id") {
+      return new Promise(resolve => { finish = resolve; });
+    }
+    return response({ orders: [], next_before: null });
+  });
+  client.run("activateAccount({id:'alice-id',username:'alice'})");
+  const oldRead = client.element("demo-tools").listeners.get("click")();
+  client.run("activateAccount({id:'bob-id',username:'bob'})");
+  await until(() => /no orders/.test(client.element("demo-status").textContent));
+  finish(response({ orders: [{ order_id: "100000" }], next_before: null }));
+  await oldRead;
+  assert.deepEqual(client.element("demo-order-list").children, []);
+  assert.match(client.element("demo-status").textContent, /no orders/);
 });
 
 // Read visible strings from the minimal DOM without interpreting them as HTML.
@@ -427,7 +534,7 @@ function createClient(handler, extraGlobals = {}) {
    * 固定初始化健康检查响应，将业务请求交给各测试场景控制。
    */
   async function fetchClient(url, options) {
-    if (url === "/health") return response({ reply_mode: "fixed" });
+    if (url === "/health") return response({ reply_mode: extraGlobals.replyMode ?? "fixed" });
     if (url === "/me" && !extraGlobals.sessionFetch) return { ok: false, status: 401 };
     if (url === "/auth/logout" && !extraGlobals.sessionFetch) return { ok: true, status: 204 };
     if (url.endsWith("/messages?after_seq=0&limit=1") && !extraGlobals.snapshotFetch)

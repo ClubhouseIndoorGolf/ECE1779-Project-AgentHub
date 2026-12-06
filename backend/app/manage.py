@@ -4,7 +4,6 @@
 import argparse
 import getpass
 import os
-import re
 from datetime import timedelta
 
 from sqlalchemy import func, select
@@ -12,18 +11,14 @@ from sqlalchemy.dialects.postgresql import insert
 
 from app.db import SessionLocal
 from app.models import Order, Ticket, User
-from app.security import hash_password
+from app.security import hash_password, validate_account_credentials
 
 
 def save_user(username: str, password: str, *, bootstrap=False, reset=False):
     """Save a development account with a non-empty ASCII password.
     保存使用非空 ASCII 密码的开发账号，初始化时保留已有密码。
     """
-    username = username.strip().lower()
-    if not re.fullmatch(r"[a-z0-9][a-z0-9_.-]{0,63}", username):
-        raise ValueError("Username must use 1-64 ASCII letters, numbers, dots, hyphens or underscores")
-    if not password or not password.isascii():
-        raise ValueError("Password must be non-empty and use only ASCII characters")
+    username = validate_account_credentials(username, password)
     with SessionLocal.begin() as session:
         user = session.scalar(select(User).where(User.username == username).with_for_update())
         if user:

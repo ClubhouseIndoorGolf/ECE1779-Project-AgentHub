@@ -7,8 +7,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
   <title>AgentHub</title>
-  <link rel="stylesheet" href="/static/style.css?v=account-recovery-1">
-  <script src="/static/chat.js?v=account-recovery-1" defer></script>
+  <link rel="stylesheet" href="/static/style.css?v=account-recovery-2">
+  <script src="/static/chat.js?v=account-recovery-2" defer></script>
 </head>
 <body>
   <!-- Reuse inline SVG symbols for controls without external icon fonts or image requests.
@@ -57,7 +57,7 @@
       <!-- Mode is configured server state; job status is pushed over the conversation event stream,
            with polling of the persisted job as the fallback.
            模式标签表示服务端配置；任务状态通过会话事件流推送，并以查询已持久化任务作为后备。 -->
-      <header class="topbar"><div class="thread-heading"><button id="sidebar-toggle" class="icon-button" aria-label="Toggle sidebar" aria-expanded="true"><svg><use href="#i-panel"/></svg></button><svg class="thread-icon"><use href="#i-chat"/></svg><h1 id="chat-title">New chat</h1></div><div class="topbar-actions"><span id="job-status" class="job-status" role="status"></span><span id="mode" class="mode-badge">Connecting</span><button id="theme-toggle" class="icon-button" aria-label="Switch to dark theme" title="Change appearance"><svg><use href="#i-sun"/></svg></button></div></header>
+      <header class="topbar"><div class="thread-heading"><button id="sidebar-toggle" class="icon-button" aria-label="Toggle sidebar" aria-expanded="true"><svg><use href="#i-panel"/></svg></button><svg class="thread-icon"><use href="#i-chat"/></svg><h1 id="chat-title">New chat</h1></div><div class="topbar-actions"><span id="job-status" class="job-status" role="status"></span><span id="mode" class="mode-badge">Connecting</span><button id="demo-tools" class="demo-launch" type="button" aria-haspopup="dialog" aria-controls="demo-panel">Demo Tools</button><button id="theme-toggle" class="icon-button" aria-label="Switch to dark theme" title="Change appearance"><svg><use href="#i-sun"/></svg></button></div></header>
       <div class="chat-body">
         <!-- Empty and populated states share one composer; CSS switches the welcome view.
              空会话与有消息会话共用输入框，由 CSS 根据状态切换欢迎内容与历史区域。 -->
@@ -101,7 +101,7 @@
       <div id="security-email-field"><label for="security-email">Email address</label><input id="security-email" type="email" autocomplete="email" maxlength="254" required><p class="field-help">For contact only. Password recovery uses your saved code.</p></div>
       <div id="security-code-field"><label for="security-code">Recovery code</label><input id="security-code" autocomplete="off" spellcheck="false" maxlength="128" required></div>
       <div id="security-current-field"><label for="security-current">Current password</label><input id="security-current" type="password" autocomplete="current-password" maxlength="1024" required></div>
-      <div id="security-password-field"><label for="security-password">New password</label><input id="security-password" type="password" autocomplete="new-password" minlength="12" maxlength="128" required><p class="field-help">Use 12–128 characters.</p></div>
+      <div id="security-password-field"><label for="security-password">New password</label><input id="security-password" type="password" autocomplete="new-password" minlength="12" maxlength="128" pattern="(?=.*[a-zA-Z])(?=.*[0-9]).{12,128}" required><p class="field-help">Use 12–128 characters, including at least one letter (A–Z or a–z) and one number (0–9).</p></div>
       <div id="security-confirm-field"><label for="security-confirm">Confirm password</label><input id="security-confirm" type="password" autocomplete="new-password" minlength="12" maxlength="128" required></div>
       <p id="security-error" class="notice" role="alert" hidden></p>
       <button id="security-submit" class="primary-button" type="submit">Create account</button>
@@ -117,6 +117,42 @@
     <p id="recovery-copy-status" class="field-help" role="status"></p>
     <label class="saved-confirmation"><input id="recovery-saved" type="checkbox"> I have saved my recovery code</label>
     <button id="recovery-done" class="primary-button" type="button" disabled>Continue to sign in</button>
+  </dialog>
+  <dialog id="demo-panel" class="login-dialog demo-dialog" aria-labelledby="demo-title">
+    <button id="demo-close" class="icon-button dialog-close" type="button" aria-label="Close Demo Tools"><svg><use href="#i-close"/></svg></button>
+    <h2 id="demo-title">Demo Tools</h2>
+    <div class="demo-actions" role="group" aria-label="Demo tools">
+      <button id="demo-show-account" type="button" aria-controls="demo-account" aria-pressed="true">Create Account</button>
+      <button id="demo-show-generate" type="button" aria-controls="demo-generate" aria-pressed="false">Create Orders</button>
+      <button id="demo-show-orders" type="button" aria-controls="demo-orders" aria-pressed="false">View Orders</button>
+    </div>
+    <div id="demo-account">
+      <p class="demo-help">Create an account, save your recovery code, then sign in to create demo orders.</p>
+      <button id="demo-register" class="primary-button" type="button">Create Account</button>
+    </div>
+    <div id="demo-sign-in-panel" hidden>
+      <p class="demo-help">Sign in to create or view your demo orders.</p>
+      <button id="demo-sign-in" class="primary-button" type="button">Sign In</button>
+    </div>
+    <form id="demo-generate" hidden>
+      <p id="demo-order-owner" class="demo-help"></p>
+      <label for="demo-count">Number of simulated orders</label>
+      <select id="demo-count">
+        <option value="1">1</option><option value="10" selected>10</option><option value="50">50</option><option value="100">100</option>
+      </select>
+      <button id="demo-create-orders" class="primary-button" type="submit">Create Orders</button>
+      <div id="demo-receipt" class="demo-receipt" hidden>
+        <label for="demo-created-ids">Created order numbers</label>
+        <textarea id="demo-created-ids" rows="3" readonly></textarea>
+        <button id="demo-try-ticket" class="demo-secondary" type="button">Try refund in chat</button>
+      </div>
+    </form>
+    <section id="demo-orders" aria-label="Your orders" hidden>
+      <ul id="demo-order-list" class="demo-order-list"></ul>
+      <button id="demo-next-orders" class="demo-secondary" type="button" hidden>Load More</button>
+    </section>
+    <p id="demo-status" class="demo-help" role="status" hidden></p>
+    <p id="demo-error" class="notice" role="alert" hidden></p>
   </dialog>
   <div id="chat-menu" class="chat-menu" role="menu" aria-label="Chat actions" hidden>
     <button id="chat-rename" role="menuitem" type="button">Rename</button>

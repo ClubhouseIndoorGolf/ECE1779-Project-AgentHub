@@ -12,11 +12,12 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
+    Sequence,
     Text,
     UniqueConstraint,
     text,
 )
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -299,6 +300,7 @@ class Order(Base):
         CheckConstraint(
             "fulfillment_status IN ('DELIVERED', 'NOT_DELIVERED')", name="ck_orders_fulfillment_status"
         ),
+        Index("ix_orders_assignee_id", "assigned_user_id", "id"),
     )
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=False)
     assigned_user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
@@ -319,6 +321,7 @@ class Ticket(Base):
     __table_args__ = (
         CheckConstraint("id > 0", name="ck_tickets_id"),
         CheckConstraint("status IN ('OPEN', 'RESOLVED')", name="ck_tickets_status"),
+        Index("ix_tickets_assignee_order_id", "assigned_user_id", "order_id", "id"),
     )
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=False)
@@ -327,6 +330,18 @@ class Ticket(Base):
     # 尚未确认关联订单时，仍可登记一张打开的工单。
     order_id: Mapped[int | None] = mapped_column(ForeignKey("orders.id", ondelete="RESTRICT"))
     status: Mapped[str] = mapped_column(Text, server_default=text("'OPEN'"))
+
+
+demo_record_ids = Sequence("demo_record_ids", start=100_000, metadata=Base.metadata)
+
+
+class DemoOrderBatch(Base):
+    __tablename__ = "demo_order_batches"
+
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    submission_key: Mapped[UUID] = mapped_column(primary_key=True)
+    order_ids: Mapped[list[int]] = mapped_column(ARRAY(BigInteger()))
+    ticket_id: Mapped[int] = mapped_column(ForeignKey("tickets.id", ondelete="RESTRICT"))
 
 
 # A durable eligibility result for one source message, separate from job scheduling.

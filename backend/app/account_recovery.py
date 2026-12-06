@@ -3,6 +3,7 @@
 """
 
 import base64
+import os
 import re
 import secrets
 from datetime import timedelta
@@ -48,6 +49,8 @@ class NewPasswordIn(BaseModel):
     def validate_password(cls, value):
         if not value.strip() or "\x00" in value:
             raise ValueError("Enter a password containing visible characters and no NUL")
+        if not re.search(r"[A-Za-z]", value) or not re.search(r"[0-9]", value):
+            raise ValueError("Include at least one letter (A-Z or a-z) and one number (0-9)")
         return value
 
 
@@ -152,6 +155,11 @@ def clear_cookie(request, response):
 @router.post("/register", status_code=201)
 def register(payload: RegisterIn, request: Request, response: Response):
     public_attempt(request, "register", 10, 3600)
+    # Preserve the reserved names from Demo Tools, including accounts not yet initialized.
+    # 保留 Demo Tools 的受保护名称规则，包括尚未初始化的账号。
+    reserved = {os.getenv("BOOTSTRAP_USERNAME", "developer"), os.getenv("ORDER_ADMIN_USERNAME", "")}
+    if payload.username in {name.strip().lower() for name in reserved}:
+        raise HTTPException(409, "Username is unavailable")
     code = new_recovery_code()
     user = User(
         username=payload.username,

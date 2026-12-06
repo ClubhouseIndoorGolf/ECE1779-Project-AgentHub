@@ -588,8 +588,9 @@ function refundDetailsButton(executionId, label, placement) {
 }
 
 function formatRefund(minor, currency) {
-  const digits = minor.padStart(3, "0");
-  return currency + " " + digits.slice(0, -2) + "." + digits.slice(-2);
+  const negative = minor.startsWith("-");
+  const digits = (negative ? minor.slice(1) : minor).padStart(3, "0");
+  return currency + " " + (negative ? "-" : "") + digits.slice(0, -2) + "." + digits.slice(-2);
 }
 
 // Plain-English explanations for saved proposal invalidation codes.
@@ -1256,6 +1257,7 @@ async function openConversation(row) {
  */
 function openLogin() {
   closeExecutionDetail();
+  if (demoPanel.open) demoPanel.close();
   notice("", "login-error");
   if (!$("login-panel").open) $("login-panel").showModal();
 }
@@ -1294,12 +1296,14 @@ function activateAccount(account) {
   // 每次登录创建新的标识对象，防止旧请求覆盖新会话界面。
   authorization = { id: account.id };
   if (accountId !== null && account.id !== accountId) clearAccountWorkspace();
+  if (account.id !== accountId) clearDemoOrders();
   accountId = account.id;
   $("password").value = "";
   $("account-name").textContent = account.display_name || account.username;
   $("account-action").textContent = "Account settings";
   $("account-toggle").setAttribute("aria-label", "Account settings");
   $("avatar").textContent = (account.display_name || account.username).slice(0, 2).toUpperCase();
+  if (demoPanel.open) showDemoSection(demoSection);
 }
 
 async function restoreSession() {
@@ -1366,6 +1370,7 @@ function clearSignedInAccount() {
   $("account-toggle").setAttribute("aria-label", "Sign in");
   $("avatar").textContent = "A";
   clearAccountWorkspace();
+  clearDemoOrders();
 }
 
 $("account-toggle").addEventListener("click", () => {
@@ -1390,6 +1395,7 @@ function openSecurity(mode) {
   if (authBusy) return;
   if (["change", "code"].includes(mode) && !authorization) { openLogin(); return; }
   closeAccountMenu();
+  if (demoPanel.open) demoPanel.close();
   $("login-panel").close();
   closeExecutionDetail();
   securityMode = mode;
@@ -1440,6 +1446,9 @@ $("security-form").addEventListener("submit", async event => {
   if (mode !== "code" && $("security-password").value !== $("security-confirm").value) {
     notice("The passwords do not match.", "security-error"); return;
   }
+  if (mode !== "code" && (!/[A-Za-z]/.test($("security-password").value) || !/[0-9]/.test($("security-password").value))) {
+    notice("Include at least one letter (A–Z or a–z) and one number (0–9).", "security-error"); return;
+  }
   const payload = {};
   if (["register", "recover"].includes(mode)) payload.username = $("security-username").value.trim();
   if (mode === "register") payload.email = $("security-email").value.trim();
@@ -1467,10 +1476,10 @@ $("security-form").addEventListener("submit", async event => {
     $("recovery-result").showModal();
   } catch (error) {
     const message = error.status === 429 ? "Too many attempts. Please wait before trying again."
-      : error.status === 409 ? "That username or email is already in use."
+      : error.status === 409 ? "That username or email is unavailable. Choose another or sign in."
       : error.status === 400 ? (mode === "recover" ? "Username or recovery code is incorrect." : "Current password is incorrect.")
       : error.status === 401 ? "Your session changed or expired. Close this form and sign in again."
-      : error.status === 422 ? "Check your username, email and password. New passwords need 12–128 characters."
+      : error.status === 422 ? "Check your username and email. Use a 12–128 character password with at least one letter (A–Z or a–z) and one number (0–9)."
       : "Could not complete the request. If your password was updated, sign in with it and get a new recovery code from Account settings.";
     notice(message, "security-error");
   } finally {
@@ -1509,6 +1518,191 @@ $("recovery-done").addEventListener("click", () => {
   recoveryResultUsername = "";
   if (recoveryNeedsLogin) openLogin();
   else $("account-toggle").focus();
+});
+
+const demoPanel = $("demo-panel");
+const demoSections = ["account", "generate", "orders"];
+let demoSection = "account";
+let demoRead = 0;
+let demoBefore = null;
+let demoSubmission = null;
+let demoReceipt = null;
+
+function clearDemoOrders() {
+  // Invalidate pending list reads and discard order data on account changes.
+  // 账号切换时使未完成的列表请求失效，并清除上一账号的订单数据。
+  demoRead++;
+  demoBefore = null;
+  demoSubmission = null;
+  demoReceipt = null;
+  $("demo-order-list").replaceChildren();
+  $("demo-created-ids").value = "";
+  $("demo-receipt").hidden = true;
+  $("demo-next-orders").hidden = true;
+}
+
+function showDemoSection(section) {
+  demoSection = section;
+  demoRead++;
+  for (const name of demoSections) {
+    $("demo-show-" + name).setAttribute("aria-pressed", String(section === name));
+    $("demo-" + name).hidden = section !== name || (name !== "account" && !authorization);
+  }
+  $("demo-sign-in-panel").hidden = section === "account" || Boolean(authorization);
+  $("demo-order-owner").textContent = authorization ? "Creating orders for " + $("account-name").textContent + "." : "";
+  notice("", "demo-error");
+  notice("", "demo-status");
+  if (section === "orders" && authorization) return loadDemoOrders();
+  if (section === "generate" && demoReceipt) showDemoReceipt();
+}
+
+function showDemoReceipt() {
+  $("demo-created-ids").value = demoReceipt.order_ids.join(", ");
+  $("demo-receipt").hidden = false;
+  const count = demoReceipt.order_ids.length;
+  notice(`Created ${count} simulated ${count === 1 ? "order" : "orders"}.`, "demo-status");
+}
+
+function putDemoPrompt(text) {
+  // Fill a draft so the user controls when a chat job can call the model.
+  // 仅填写会话草稿，由用户决定何时发送可能调用模型的消息。
+  if (busy || $("message").value.trim()) {
+    notice("Finish your current message before trying this order in chat.", "demo-error");
+    return;
+  }
+  demoPanel.close();
+  newChat();
+  $("message").value = text;
+  resizeComposer();
+  $("message").focus();
+}
+
+function demoOrderRow(order) {
+  const row = document.createElement("li");
+  const summary = document.createElement("div");
+  const title = document.createElement("strong");
+  title.textContent = "Order " + order.order_id;
+  const facts = document.createElement("span");
+  const payment = { PAID: "Paid", UNPAID: "Unpaid" }[order.payment_status] || "Payment unknown";
+  const delivery = { DELIVERED: "Delivered", NOT_DELIVERED: "Not delivered" }[order.fulfillment_status] || "Delivery unknown";
+  const details = [payment, delivery];
+  if (order.delivered_at) details[1] += " " + order.delivered_at.slice(0, 10);
+  if (order.paid_total_minor !== null && order.currency) details.push(formatRefund(order.paid_total_minor, order.currency));
+  if (order.refunded) details.push("Refunded");
+  facts.textContent = details.join(" · ");
+  const check = document.createElement("button");
+  check.type = "button";
+  check.className = "demo-secondary";
+  check.textContent = "Check refund";
+  check.setAttribute("aria-label", "Check refund for order " + order.order_id);
+  check.addEventListener("click", () => putDemoPrompt(`Can order ${order.order_id} be refunded?`));
+  summary.append(title, facts);
+  row.append(summary, check);
+  if (order.ticket_id && !order.refunded) {
+    const prepare = document.createElement("button");
+    prepare.type = "button";
+    prepare.className = "demo-secondary";
+    prepare.textContent = "Try refund";
+    prepare.setAttribute("aria-label", "Prepare a refund for ticket " + order.ticket_id);
+    prepare.addEventListener("click", () => putDemoPrompt(`Prepare a refund for ticket ${order.ticket_id}`));
+    row.append(prepare);
+  }
+  return row;
+}
+
+async function loadDemoOrders(append = false) {
+  // A response is usable only while this dialog read and account session are still current.
+  // 只有弹窗查询与账号会话均仍有效时，才显示返回的订单。
+  const credentials = authorization;
+  if (!credentials || (append && !demoBefore)) return;
+  const read = ++demoRead;
+  const list = $("demo-order-list");
+  const next = $("demo-next-orders");
+  const path = append ? "/orders?before=" + encodeURIComponent(demoBefore) : "/orders";
+  if (!append) {
+    list.replaceChildren();
+    demoBefore = null;
+    next.hidden = true;
+  }
+  next.disabled = true;
+  notice("Loading orders…", "demo-status");
+  notice("", "demo-error");
+  try {
+    const page = await api(path, undefined, credentials);
+    if (read !== demoRead || credentials !== authorization || !demoPanel.open) return;
+    list.append(...page.orders.map(demoOrderRow));
+    demoBefore = page.next_before;
+    next.hidden = !demoBefore;
+    notice(page.orders.length || append ? "" : "You have no orders yet. Use Create Orders to add some.", "demo-status");
+  } catch (error) {
+    if (read !== demoRead || credentials !== authorization || !demoPanel.open) return;
+    if (error.status === 401) { authExpired(stream); return; }
+    notice("", "demo-status");
+    notice("Orders could not be loaded. Please try again.", "demo-error");
+  } finally {
+    if (read === demoRead) next.disabled = false;
+  }
+}
+
+// The account and order APIs run in both reply modes without sending a chat message.
+// 账号和订单接口在两种回复模式下均可使用，无需提交聊天消息。
+$("demo-tools").addEventListener("click", () => {
+  closeExecutionDetail();
+  demoPanel.showModal();
+  return showDemoSection(authorization ? "orders" : "account");
+});
+$("demo-close").addEventListener("click", () => demoPanel.close());
+demoPanel.addEventListener("close", () => {
+  if (demoPanel.open) return;
+  demoRead++;
+  $("demo-order-list").replaceChildren();
+});
+for (const name of demoSections) {
+  $("demo-show-" + name).addEventListener("click", () => showDemoSection(name));
+}
+$("demo-sign-in").addEventListener("click", openLogin);
+$("demo-next-orders").addEventListener("click", () => loadDemoOrders(true));
+$("demo-try-ticket").addEventListener("click", () => {
+  if (authorization && demoReceipt) putDemoPrompt(`Prepare a refund for ticket ${demoReceipt.ticket_id}`);
+});
+
+$("demo-register").addEventListener("click", () => openSecurity("register"));
+
+$("demo-generate").addEventListener("submit", async event => {
+  event.preventDefault();
+  const credentials = authorization;
+  const submit = $("demo-create-orders");
+  if (!credentials || submit.disabled) return;
+  const count = Number($("demo-count").value);
+  // A transport error may follow a successful commit. Reuse the key for the same quantity.
+  // 网络错误可能发生在事务提交之后。同一数量的重试沿用原批次标识。
+  if (demoSubmission?.count !== count) demoSubmission = { count, submission_key: crypto.randomUUID() };
+  const submission = demoSubmission;
+  submit.disabled = true;
+  demoReceipt = null;
+  $("demo-receipt").hidden = true;
+  notice("Creating orders…", "demo-status");
+  notice("", "demo-error");
+  try {
+    const receipt = await api("/demo/order-batches", submission, credentials);
+    if (credentials !== authorization) return;
+    demoSubmission = null;
+    demoReceipt = receipt;
+    if (demoPanel.open && demoSection === "generate") showDemoReceipt();
+    if (demoPanel.open && demoSection === "orders") await loadDemoOrders();
+  } catch (error) {
+    if (credentials !== authorization || !demoPanel.open || demoSection !== "generate") return;
+    if (error.status === 401) { authExpired(stream); return; }
+    notice("", "demo-status");
+    if (error.status === 409) {
+      demoSubmission = null;
+      notice("This request conflicts with an earlier batch. View Orders or submit a new batch.", "demo-error");
+    } else {
+      notice("Order creation could not be confirmed. Retry with the same quantity to check the batch.", "demo-error");
+    }
+  } finally {
+    submit.disabled = false;
+  }
 });
 
 // Search filters loaded titles locally; sidebar controls preserve a usable keyboard focus.

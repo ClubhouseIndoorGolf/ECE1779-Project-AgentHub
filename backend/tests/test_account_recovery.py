@@ -20,8 +20,8 @@ from app.models import AuthRateLimit, User
 from app.security import SESSION_COOKIE, verify_password
 
 HEADERS = {"X-AgentHub-Request": "1"}
-PASSWORD = "a long original password"
-NEW_PASSWORD = "a long replacement password"
+PASSWORD = "a long original password1"
+NEW_PASSWORD = "a long replacement password2"
 
 
 def register(client, **values):
@@ -103,6 +103,42 @@ def test_registration_duplicates_and_browser_header(client):
     assert login(client).status_code == 200
 
 
+@pytest.mark.parametrize("password", ["abcdefghijkl", "ABCDEFGHIJKL", "123456789012", "!!!!!!!!!!!1"])
+def test_new_passwords_require_both_a_letter_and_a_number(client, password):
+    assert register(client, password=password).status_code == 422
+    code = register(client).json()["recovery_code"]
+    assert login(client).status_code == 200
+    token = client.cookies[SESSION_COOKIE]
+    assert recover(client, code, password=password).status_code == 422
+    change = client.post(
+        "/auth/change-password",
+        headers=HEADERS,
+        json={"current_password": PASSWORD, "password": password},
+    )
+    assert change.status_code == 422
+    assert client.cookies[SESSION_COOKIE] == token and client.get("/me").status_code == 200
+    with SessionLocal() as session:
+        user = session.scalar(select(User).where(User.username == "new-user"))
+        assert verify_password(PASSWORD, user.password_hash)
+        assert user.recovery_code_hash == recovery_digest(code)
+
+
+@pytest.mark.parametrize("password", ["abcdefghijk1", "ABCDEFGHIJK1", "A12345678901"])
+def test_either_letter_case_satisfies_new_password_policy(client, password):
+    assert register(client, password=password).status_code == 201
+    assert login(client, password=password).status_code == 200
+
+
+def test_existing_password_without_numbers_still_signs_in_and_can_set_up_recovery(client):
+    assert login(client, "alice", "alice-test-password").status_code == 200
+    response = client.post(
+        "/auth/recovery-code", headers=HEADERS, json={"current_password": "alice-test-password"}
+    )
+    assert response.status_code == 200
+    assert client.get("/me").status_code == 200
+    assert client.get("/me", auth=("alice", "alice-test-password")).status_code == 200
+
+
 def test_recovery_consumes_code_revokes_all_sessions_and_preserves_history(client):
     code = register(client).json()["recovery_code"]
     assert login(client).status_code == 200
@@ -125,7 +161,7 @@ def test_recovery_consumes_code_revokes_all_sessions_and_preserves_history(clien
     assert login(client, password=NEW_PASSWORD).status_code == 200
     assert client.get("/conversations").json()[0]["id"] == cid
     assert recover(client, code).status_code == 400
-    assert recover(client, replacement, password="another replacement password").status_code == 200
+    assert recover(client, replacement, password="another replacement password3").status_code == 200
 
 
 def test_recovery_wrong_account_unknown_disabled_and_missing_code_share_error(client):
